@@ -107,7 +107,7 @@ class _ModernHeroBannerState extends State<ModernHeroBanner> {
 
     final size = MediaQuery.sizeOf(context);
     final isDesktop = size.width >= 768;
-    final bannerHeight = isDesktop ? 468.0 : 410.0;
+    final bannerHeight = isDesktop ? 538.0 : 472.0;
 
     return SizedBox(
       height: bannerHeight,
