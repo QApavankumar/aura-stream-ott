@@ -134,32 +134,32 @@ class _ModernHeroBannerState extends State<ModernHeroBanner> {
                           Container(color: AppColors.surfaceDark),
                     ),
 
-                    // Top subtle nav shade + smooth bottom fade to #000000
+                    // Light top nav shade + subtle bottom edge fade to #000000
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            Colors.black.withValues(alpha: 0.42),
+                            Colors.black.withValues(alpha: 0.22),
                             Colors.transparent,
-                            Colors.black.withValues(alpha: 0.72),
+                            Colors.black.withValues(alpha: 0.25),
                             AppColors.background,
                           ],
-                          stops: const [0.0, 0.32, 0.76, 1.0],
+                          stops: const [0.0, 0.25, 0.86, 1.0],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                         ),
                       ),
                     ),
 
-                    // Subtle left readability vignette
+                    // Soft left readability vignette
                     DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           colors: [
-                            Colors.black.withValues(alpha: 0.62),
+                            Colors.black.withValues(alpha: 0.34),
                             Colors.transparent,
                           ],
-                          stops: const [0.0, 0.58],
+                          stops: const [0.0, 0.42],
                           begin: Alignment.centerLeft,
                           end: Alignment.centerRight,
                         ),
