@@ -7,6 +7,7 @@ import '../../core/router/route_names.dart';
 import '../../models/live_tv_channel.dart';
 import '../../models/media_item.dart';
 import '../../services/live_tv_service.dart';
+import '../../services/supabase_media_service.dart';
 import '../../widgets/feed/soundwave_visualizer.dart';
 
 class LiveTvScreen extends StatefulWidget {
@@ -28,6 +29,18 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
     super.initState();
     _allChannels = LiveTvService.getChannels();
     _activeChannel = _allChannels.first;
+    _loadCloudChannels();
+  }
+
+  Future<void> _loadCloudChannels() async {
+    final cloudChannels =
+        await SupabaseMediaService().fetchLiveChannelsWithPrograms();
+    if (mounted && cloudChannels.isNotEmpty) {
+      setState(() {
+        _allChannels = cloudChannels;
+        _activeChannel = _allChannels.first;
+      });
+    }
   }
 
   List<LiveChannel> get _filteredChannels {
@@ -152,10 +165,9 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                         // Quick Guide Refresh Button
                         IconButton(
                           icon: const Icon(Icons.refresh_rounded, color: AppColors.cyanPrimary, size: 22),
-                          onPressed: () {
-                            setState(() {
-                              _allChannels = LiveTvService.getChannels();
-                            });
+                          onPressed: () async {
+                            await _loadCloudChannels();
+                            if (!mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 backgroundColor: AppColors.surfaceDark,

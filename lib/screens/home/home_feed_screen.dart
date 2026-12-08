@@ -361,25 +361,10 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
 
       if (mounted) {
         setState(() {
-          // Keep curated HORIZON ZERO hero + Featured in 4K showcase first,
-          // appending live Supabase entries so DB edits also appear seamlessly.
-          if (cloudHeroes.isNotEmpty) {
-            final knownIds = _defaultHeroItems.map((h) => h.id).toSet();
-            final extraHeroes = cloudHeroes
-                .where((h) => !knownIds.contains(h.id))
-                .toList();
-            _heroItems = [..._defaultHeroItems, ...extraHeroes];
-          }
+          // Database-first: use live Supabase rows directly when present
+          if (cloudHeroes.isNotEmpty) _heroItems = cloudHeroes;
           if (cloudMatches.isNotEmpty) _liveMatches = cloudMatches;
-          if (cloudPopular.isNotEmpty) {
-            final knownTitles = _defaultPopular4k
-                .map((e) => e.title.toLowerCase())
-                .toSet();
-            final extraPopular = cloudPopular
-                .where((p) => !knownTitles.contains(p.title.toLowerCase()))
-                .toList();
-            _popular4k = [..._defaultPopular4k, ...extraPopular];
-          }
+          if (cloudPopular.isNotEmpty) _popular4k = cloudPopular;
           if (cloudTop10.isNotEmpty) _cloudTop10 = cloudTop10;
           if (continueWatching.isNotEmpty) _cloudContinueWatching = continueWatching;
         });
@@ -498,45 +483,9 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                   final continueWatchingList = _cloudContinueWatching.isNotEmpty
                       ? _cloudContinueWatching
                       : (data?.continueWatching ?? <Movie>[]);
-                  final baseTop = data?.top10 ?? <Movie>[];
-                  final featuredNew = baseTop
-                      .where((m) =>
-                          m.id == 'baahubali_2' ||
-                          m.id == 'ramayana_part1' ||
-                          m.id == 'dragon_2025' ||
-                          m.id == 'om_chapter_1')
-                      .toList();
                   final effectiveTop10 = _cloudTop10.isNotEmpty
-                      ? <Movie>[
-                          ...featuredNew,
-                          ..._cloudTop10.where((c) => !featuredNew
-                              .any((f) => f.title.toLowerCase() == c.title.toLowerCase())),
-                        ]
-                          .take(10)
-                          .toList()
-                          .asMap()
-                          .entries
-                          .map((e) => Movie(
-                                id: e.value.id,
-                                title: e.value.title,
-                                synopsis: e.value.synopsis,
-                                backdropUrl: e.value.backdropUrl,
-                                posterUrl: e.value.posterUrl,
-                                genres: e.value.genres,
-                                rating: e.value.rating,
-                                year: e.value.year,
-                                maturityRating: e.value.maturityRating,
-                                duration: e.value.duration,
-                                rank: e.key + 1,
-                                progress: e.value.progress,
-                                episodeLabel: e.value.episodeLabel,
-                                remainingTime: e.value.remainingTime,
-                                badge: e.value.badge,
-                                seasons: e.value.seasons,
-                                cast: e.value.cast,
-                              ))
-                          .toList()
-                      : baseTop;
+                      ? _cloudTop10
+                      : (data?.top10 ?? <Movie>[]);
 
                   return RefreshIndicator(
                     color: AppColors.noirWhite,

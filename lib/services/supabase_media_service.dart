@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/live_tv_channel.dart';
 import '../models/media_item.dart';
 import '../widgets/feed/modern_hero_banner.dart';
 import '../widgets/feed/live_match_card.dart';
@@ -307,6 +308,95 @@ class SupabaseMediaService {
       return list;
     } catch (e) {
       debugPrint('[SupabaseMediaService] fetchContinueWatching error: $e');
+      return [];
+    }
+  }
+
+  /// Fetch seasons and episodes for a series/movie from Supabase.
+  Future<List<Season>> fetchSeasonsWithEpisodes(String movieId) async {
+    if (!isReady) return [];
+
+    try {
+      final response = await _client!
+          .from('seasons')
+          .select('*, episodes(*)')
+          .eq('movie_id', movieId)
+          .order('season_number', ascending: true);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((s) {
+        final rawEpisodes = (s['episodes'] as List<dynamic>?) ?? [];
+        rawEpisodes.sort((a, b) => ((a['episode_number'] as int?) ?? 0)
+            .compareTo((b['episode_number'] as int?) ?? 0));
+
+        final episodes = rawEpisodes.map((ep) {
+          return Episode(
+            episodeNumber: ep['episode_number'] as int? ?? 1,
+            title: ep['title'] as String? ?? 'Episode',
+            duration: ep['duration'] as String? ?? '45m',
+            synopsis: ep['synopsis'] as String? ?? '',
+            thumbnailUrl: ep['thumbnail_url'] as String? ?? '',
+          );
+        }).toList();
+
+        return Season(
+          seasonNumber: s['season_number'] as int? ?? 1,
+          seasonTitle: s['season_title'] as String? ?? 'Season 1',
+          episodes: episodes,
+        );
+      }).toList();
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchSeasonsWithEpisodes error: $e');
+      return [];
+    }
+  }
+
+  /// Fetch Live TV channels and their scheduled programs from Supabase.
+  Future<List<LiveChannel>> fetchLiveChannelsWithPrograms() async {
+    if (!isReady) return [];
+
+    try {
+      final response = await _client!
+          .from('live_channels')
+          .select('*, live_programs(*)')
+          .order('number', ascending: true);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((ch) {
+        final rawProgs = (ch['live_programs'] as List<dynamic>?) ?? [];
+        final schedule = rawProgs.map((p) {
+          return LiveProgram(
+            id: p['id'] as String? ?? '',
+            title: p['title'] as String? ?? 'Program',
+            description: p['description'] as String? ?? '',
+            startTime: p['start_time'] as String? ?? '12:00 PM',
+            endTime: p['end_time'] as String? ?? '01:00 PM',
+            progress: (p['progress'] as num?)?.toDouble() ?? 0.0,
+            isLiveNow: p['is_live_now'] as bool? ?? false,
+            category: p['category'] as String? ?? (ch['category'] as String? ?? ''),
+            resolution: p['resolution'] as String? ?? '4K UHD',
+          );
+        }).toList();
+
+        final hex = (ch['theme_color_hex'] as String? ?? '#FFFFFF').replaceFirst('#', '');
+        final parsedColor = hex.length == 6
+            ? Color(int.parse('FF$hex', radix: 16))
+            : Colors.white;
+
+        return LiveChannel(
+          id: ch['id'] as String? ?? '',
+          number: ch['number'] as String? ?? '101',
+          name: ch['name'] as String? ?? 'Channel',
+          category: ch['category'] as String? ?? 'Live',
+          logoUrl: ch['logo_url'] as String? ?? '',
+          streamUrl: ch['stream_url'] as String? ?? '',
+          currentViewers: ch['current_viewers'] as String? ?? '0',
+          themeColor: parsedColor,
+          schedule: schedule,
+        );
+      }).toList();
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchLiveChannelsWithPrograms error: $e');
       return [];
     }
   }

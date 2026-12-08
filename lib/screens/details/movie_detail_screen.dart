@@ -47,6 +47,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   bool _isInWatchlist = false;
   bool _isDownloaded = false;
   List<Movie> _moreLikeThis = [];
+  List<Season> _cloudSeasons = [];
 
   @override
   void initState() {
@@ -55,8 +56,18 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       _resolvedMovie = widget.item;
       _loadRecommendations();
       _checkCloudWatchlist();
+      _loadCloudSeasons();
     } else if (widget.movieId != null) {
       _loadMovieById(widget.movieId!);
+    }
+  }
+
+  Future<void> _loadCloudSeasons() async {
+    final movie = _resolvedMovie;
+    if (movie == null) return;
+    final seasons = await SupabaseMediaService().fetchSeasonsWithEpisodes(movie.id);
+    if (mounted && seasons.isNotEmpty) {
+      setState(() => _cloudSeasons = seasons);
     }
   }
 
@@ -118,6 +129,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       });
       _loadRecommendations();
       _checkCloudWatchlist();
+      _loadCloudSeasons();
     }
   }
 
@@ -142,6 +154,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   List<Season> get _seasons {
+    if (_cloudSeasons.isNotEmpty) {
+      return _cloudSeasons;
+    }
     final item = _resolvedMovie;
     if (item != null && item.seasons.isNotEmpty) {
       return item.seasons;
