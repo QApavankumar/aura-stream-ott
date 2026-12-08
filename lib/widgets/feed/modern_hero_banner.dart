@@ -92,6 +92,9 @@ class _ModernHeroBannerState extends State<ModernHeroBanner> {
     if (imageUrl.contains('cinema_ramayana_hero')) {
       return const Alignment(0.0, -0.65);
     }
+    if (imageUrl.contains('cinema_dragon_hero')) {
+      return const Alignment(0.0, -0.45);
+    }
     if (imageUrl.contains('cinema_')) {
       return const Alignment(0.0, -0.22);
     }

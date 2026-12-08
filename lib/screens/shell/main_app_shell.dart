@@ -103,7 +103,7 @@ class _MainAppShellState extends State<MainAppShell> {
         id: 'dragon_2025',
         title: 'DRAGON',
         synopsis: 'A rebellious college dropout fakes his way up the corporate ladder until his past catches up.',
-        backdropUrl: 'assets/images/cinema_dragon.webp',
+        backdropUrl: 'assets/images/cinema_dragon_hero.jpg',
         posterUrl: 'assets/images/cinema_dragon.webp',
         genres: ['Comedy', 'Drama'],
         rating: '9.3',

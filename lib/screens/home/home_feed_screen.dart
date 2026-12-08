@@ -175,7 +175,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
       subtitle: 'A rebellious college dropout fakes his way up the corporate ladder until his past catches up.',
       badgeText: 'BLOCKBUSTER',
       formatInfo: '2025 • Comedy Drama • 4K HDR',
-      imageUrl: 'assets/images/cinema_dragon.webp',
+      imageUrl: 'assets/images/cinema_dragon_hero.jpg',
     ),
     ModernHeroItem(
       id: 'om_chapter_1',
@@ -646,7 +646,9 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                                           ? 'assets/images/cinema_baahubali_hero.webp'
                                           : item.id == 'ramayana_part1'
                                               ? 'assets/images/cinema_ramayana_hero.jpg'
-                                              : item.imageUrl,
+                                              : item.id == 'dragon_2025'
+                                                  ? 'assets/images/cinema_dragon_hero.jpg'
+                                                  : item.imageUrl,
                                       posterUrl: item.imageUrl,
                                       genres: const ['4K UHD', 'Sci-Fi'],
                                       rating: item.rating,
