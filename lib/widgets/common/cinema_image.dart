@@ -29,6 +29,7 @@ class CinemaImage extends StatelessWidget {
         trimmed,
         fit: fit,
         alignment: alignment,
+        filterQuality: FilterQuality.high,
         errorBuilder: errorBuilder,
       );
     }
@@ -37,6 +38,7 @@ class CinemaImage extends StatelessWidget {
       trimmed,
       fit: fit,
       alignment: alignment,
+      filterQuality: FilterQuality.high,
       errorBuilder: errorBuilder,
     );
   }
