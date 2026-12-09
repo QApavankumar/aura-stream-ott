@@ -479,7 +479,45 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                   ? const Center(
                       child: CircularProgressIndicator(color: AppColors.noirWhite),
                     )
-                  : RefreshIndicator(
+                  : (_heroItems.isEmpty &&
+                          _popular4k.isEmpty &&
+                          _liveMatches.isEmpty &&
+                          _cloudTop10.isEmpty &&
+                          _cloudContinueWatching.isEmpty)
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.cloud_off_rounded,
+                                    size: 44, color: AppColors.textMuted),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'No movies loaded from Supabase',
+                                  style: AppTypography.titleLarge,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Check Supabase table grants (SELECT for anon/authenticated) or seed movies.',
+                                  style: AppTypography.bodySmall,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 16),
+                                OutlinedButton.icon(
+                                  onPressed: () {
+                                    setState(() => _isLoading = true);
+                                    _loadCloudContent();
+                                  },
+                                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                                  label: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
                       color: AppColors.noirWhite,
                       backgroundColor: AppColors.surfaceDark,
                       onRefresh: _loadCloudContent,
