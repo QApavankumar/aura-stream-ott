@@ -11,6 +11,7 @@ class Popular4kItem {
   final String imageUrl;
   final String rating;
   final String year;
+  final String? videoUrl;
 
   const Popular4kItem({
     required this.id,
@@ -20,6 +21,7 @@ class Popular4kItem {
     required this.imageUrl,
     this.rating = '9.8',
     this.year = '2026',
+    this.videoUrl,
   });
 }
 

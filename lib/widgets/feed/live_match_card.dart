@@ -12,6 +12,7 @@ class LiveMatchItem {
   final String statusText;
   final String channel;
   final bool showRightLiveBadge;
+  final String? videoUrl;
 
   const LiveMatchItem({
     required this.id,
@@ -22,6 +23,7 @@ class LiveMatchItem {
     this.statusText = 'LIVE',
     this.channel = 'Aura Sports 1',
     this.showRightLiveBadge = true,
+    this.videoUrl,
   });
 }
 

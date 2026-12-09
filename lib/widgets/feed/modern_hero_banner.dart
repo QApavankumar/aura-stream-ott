@@ -12,6 +12,7 @@ class ModernHeroItem {
   final String badgeText;
   final String formatInfo;
   final String imageUrl;
+  final String? videoUrl;
 
   const ModernHeroItem({
     required this.id,
@@ -20,6 +21,7 @@ class ModernHeroItem {
     required this.badgeText,
     required this.formatInfo,
     required this.imageUrl,
+    this.videoUrl,
   });
 }
 

@@ -441,6 +441,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
       duration: '2h 30m',
       maturityRating: '16+',
       badge: hero.badgeText,
+      videoUrl: hero.videoUrl,
     );
     _onPlayMovie(movie);
   }
@@ -554,6 +555,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                                     year: '2026',
                                     duration: '2h 28m',
                                     maturityRating: '16+',
+                                    videoUrl: hero.videoUrl,
                                   );
                                   _navigateToDetail(movie);
                                 },
@@ -624,6 +626,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                                           year: item.year,
                                           duration: '2h 15m',
                                           maturityRating: '16+',
+                                          videoUrl: item.videoUrl,
                                         );
                                         _navigateToDetail(movie);
                                       },
@@ -692,6 +695,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                                           year: '2026',
                                           duration: '90m',
                                           maturityRating: 'All',
+                                          videoUrl: match.videoUrl,
                                         );
                                         _onPlayMovie(movie);
                                       },

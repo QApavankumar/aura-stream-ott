@@ -92,6 +92,7 @@ class SupabaseMediaService {
           badgeText: json['badge'] as String? ?? 'LIVE PREMIERE',
           formatInfo: '4K Ultra HD • Dolby Atmos',
           imageUrl: json['backdrop_url'] as String? ?? json['poster_url'] as String? ?? '',
+          videoUrl: _resolveStreamUrl(json),
         );
       }).toList();
     } catch (e) {
@@ -126,6 +127,7 @@ class SupabaseMediaService {
           isRedBadge: isRed,
           statusText: 'LIVE',
           channel: 'Aura Sport 4K',
+          videoUrl: _resolveStreamUrl(json),
         );
       }).toList();
     } catch (e) {
@@ -167,6 +169,7 @@ class SupabaseMediaService {
           imageUrl: json['poster_url'] as String? ?? json['backdrop_url'] as String? ?? '',
           rating: json['rating'] as String? ?? '9.5',
           year: json['year'] as String? ?? '2026',
+          videoUrl: _resolveStreamUrl(json),
         );
       }).toList();
     } catch (e) {
@@ -354,6 +357,7 @@ class SupabaseMediaService {
             duration: ep['duration'] as String? ?? '45m',
             synopsis: ep['synopsis'] as String? ?? '',
             thumbnailUrl: ep['thumbnail_url'] as String? ?? '',
+            videoUrl: _resolveStreamUrl(ep as Map<String, dynamic>),
           );
         }).toList();
 
@@ -419,6 +423,14 @@ class SupabaseMediaService {
     }
   }
 
+  String? _resolveStreamUrl(Map<String, dynamic> json) {
+    final v = json['video_url'] as String?;
+    if (v != null && v.trim().isNotEmpty) return v.trim();
+    final s = json['stream_url'] as String?;
+    if (s != null && s.trim().isNotEmpty) return s.trim();
+    return null;
+  }
+
   Movie _mapJsonToMovie(
     Map<String, dynamic> json, {
     double? progress,
@@ -442,6 +454,8 @@ class SupabaseMediaService {
       maturityRating: json['maturity_rating'] as String? ?? '16+',
       duration: json['duration'] as String? ?? '2h 15m',
       badge: json['badge'] as String?,
+      videoUrl: _resolveStreamUrl(json),
+      trailerUrl: json['trailer_url'] as String?,
       rank: rank,
       progress: progress,
       remainingTime: remainingTime,

@@ -84,8 +84,12 @@ class AppRouter {
         builder: (context, state) {
           if (state.extra is Movie) {
             final movie = state.extra as Movie;
+            final resolvedStreamUrl =
+                (movie.videoUrl != null && movie.videoUrl!.trim().isNotEmpty)
+                    ? movie.videoUrl!.trim()
+                    : 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
             return VideoPlayerScreen(
-              streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+              streamUrl: resolvedStreamUrl,
               title: movie.title,
               subtitle: '${movie.year} • ${movie.rating} • ${movie.genres.isNotEmpty ? movie.genres.first : 'Action'}',
               thumbnailUrl: movie.backdropUrl.isNotEmpty

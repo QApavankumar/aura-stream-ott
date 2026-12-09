@@ -35,6 +35,7 @@ class Episode {
   final String duration;
   final String synopsis;
   final String thumbnailUrl;
+  final String? videoUrl;
 
   const Episode({
     required this.episodeNumber,
@@ -42,6 +43,7 @@ class Episode {
     required this.duration,
     required this.synopsis,
     required this.thumbnailUrl,
+    this.videoUrl,
   });
 
   factory Episode.fromJson(Map<String, dynamic> json) {
@@ -51,6 +53,7 @@ class Episode {
       duration: json['duration'] as String? ?? '45m',
       synopsis: json['synopsis'] as String? ?? '',
       thumbnailUrl: json['thumbnailUrl'] as String? ?? '',
+      videoUrl: json['videoUrl'] as String? ?? json['video_url'] as String?,
     );
   }
 }
@@ -129,6 +132,8 @@ class Movie {
   final String? episodeLabel;
   final String? remainingTime;
   final String? badge;
+  final String? videoUrl;
+  final String? trailerUrl;
   final List<Season> seasons;
   final List<CastMember> cast;
 
@@ -148,6 +153,8 @@ class Movie {
     this.episodeLabel,
     this.remainingTime,
     this.badge,
+    this.videoUrl,
+    this.trailerUrl,
     this.seasons = const [],
     this.cast = const [],
   });
@@ -172,6 +179,10 @@ class Movie {
       episodeLabel: json['episodeLabel'] as String?,
       remainingTime: json['remainingTime'] as String?,
       badge: json['badge'] as String?,
+      videoUrl: json['videoUrl'] as String? ??
+          json['video_url'] as String? ??
+          json['stream_url'] as String?,
+      trailerUrl: json['trailerUrl'] as String? ?? json['trailer_url'] as String?,
       seasons: (json['seasons'] as List<dynamic>?)
               ?.map((s) => Season.fromJson(s as Map<String, dynamic>))
               .toList() ??

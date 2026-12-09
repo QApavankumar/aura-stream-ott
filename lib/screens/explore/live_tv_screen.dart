@@ -76,6 +76,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
       duration: 'Live',
       maturityRating: prog?.maturityRating ?? 'All',
       badge: '🔴 LIVE 4K UHD',
+      videoUrl: channel.streamUrl,
     );
 
     try {

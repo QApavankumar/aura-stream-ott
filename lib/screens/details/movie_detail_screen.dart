@@ -862,7 +862,30 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   Widget _buildEpisodeCard(Episode episode) {
     return GestureDetector(
-      onTap: () => _playMovie(),
+      onTap: () {
+        final parent = _resolvedMovie;
+        if (parent != null &&
+            episode.videoUrl != null &&
+            episode.videoUrl!.trim().isNotEmpty) {
+          _playMovie(Movie(
+            id: parent.id,
+            title: '${parent.title} • ${episode.title}',
+            synopsis: episode.synopsis,
+            backdropUrl: episode.thumbnailUrl.isNotEmpty
+                ? episode.thumbnailUrl
+                : parent.backdropUrl,
+            posterUrl: parent.posterUrl,
+            genres: parent.genres,
+            rating: parent.rating,
+            year: parent.year,
+            maturityRating: parent.maturityRating,
+            duration: episode.duration,
+            videoUrl: episode.videoUrl,
+          ));
+        } else {
+          _playMovie();
+        }
+      },
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
