@@ -42,6 +42,24 @@ class SupabaseMediaService {
     }
   }
 
+  /// Fetch a single movie by ID from Supabase.
+  Future<Movie?> fetchMovieById(String id) async {
+    if (!isReady) return null;
+
+    try {
+      final response = await _client!
+          .from('movies')
+          .select()
+          .eq('id', id)
+          .maybeSingle();
+      if (response == null) return null;
+      return _mapJsonToMovie(response);
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchMovieById error: $e');
+      return null;
+    }
+  }
+
   /// Fetch dynamic Hero items for the Top Hero Banner from Supabase.
   Future<List<ModernHeroItem>> fetchHeroItems() async {
     if (!isReady) return [];

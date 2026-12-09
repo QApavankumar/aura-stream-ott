@@ -7,7 +7,6 @@ import '../../core/theme/app_typography.dart';
 import '../../core/router/route_names.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
-import '../../services/mock_data_service.dart';
 import '../../services/supabase_media_service.dart';
 import '../details/movie_detail_screen.dart';
 import '../../widgets/feed/modern_top_app_bar.dart';
@@ -57,13 +56,13 @@ typedef HomeFeedScreen = HomeScreenFeed;
 
 class _HomeScreenFeedState extends State<HomeScreenFeed> {
   final SupabaseMediaService _mediaService = SupabaseMediaService();
-  late Future<HomeFeedData> _feedDataFuture;
   String _searchQuery = '';
   StreamSubscription? _moviesSubscription;
+  bool _isLoading = true;
 
-  late List<ModernHeroItem> _heroItems;
-  late List<LiveMatchItem> _liveMatches;
-  late List<Popular4kItem> _popular4k;
+  List<ModernHeroItem> _heroItems = [];
+  List<LiveMatchItem> _liveMatches = [];
+  List<Popular4kItem> _popular4k = [];
   List<Movie> _cloudTop10 = [];
   List<Movie> _cloudContinueWatching = [];
 
@@ -324,10 +323,6 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   @override
   void initState() {
     super.initState();
-    _heroItems = List.from(_defaultHeroItems);
-    _liveMatches = List.from(_defaultLiveMatches);
-    _popular4k = List.from(_defaultPopular4k);
-    _feedDataFuture = MockDataService.loadHomeFeed();
     _loadCloudContent();
 
     // Listen to real-time changes on the Supabase movies catalog
@@ -345,7 +340,10 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
 
   /// Dynamically load live catalog & continue watching from Supabase Cloud
   Future<void> _loadCloudContent() async {
-    if (!_mediaService.isReady) return;
+    if (!_mediaService.isReady) {
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     try {
       final cloudHeroes = await _mediaService.fetchHeroItems();
@@ -361,16 +359,17 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
 
       if (mounted) {
         setState(() {
-          // Database-first: use live Supabase rows directly when present
-          if (cloudHeroes.isNotEmpty) _heroItems = cloudHeroes;
-          if (cloudMatches.isNotEmpty) _liveMatches = cloudMatches;
-          if (cloudPopular.isNotEmpty) _popular4k = cloudPopular;
-          if (cloudTop10.isNotEmpty) _cloudTop10 = cloudTop10;
-          if (continueWatching.isNotEmpty) _cloudContinueWatching = continueWatching;
+          _heroItems = cloudHeroes;
+          _liveMatches = cloudMatches;
+          _popular4k = cloudPopular;
+          _cloudTop10 = cloudTop10;
+          _cloudContinueWatching = continueWatching;
+          _isLoading = false;
         });
       }
     } catch (e) {
       debugPrint('[HomeScreenFeed] Cloud content fetch error: $e');
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -474,247 +473,229 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                 onProfileTap: () => context.go(RouteNames.whoIsWatching),
               ),
 
-            // 2. Scrollable Body
+            // 2. Scrollable Body (100% Supabase Database Driven)
             Expanded(
-              child: FutureBuilder<HomeFeedData>(
-                future: _feedDataFuture,
-                builder: (context, snapshot) {
-                  final data = snapshot.data;
-                  final continueWatchingList = _cloudContinueWatching.isNotEmpty
-                      ? _cloudContinueWatching
-                      : (data?.continueWatching ?? <Movie>[]);
-                  final effectiveTop10 = _cloudTop10.isNotEmpty
-                      ? _cloudTop10
-                      : (data?.top10 ?? <Movie>[]);
-
-                  return RefreshIndicator(
-                    color: AppColors.noirWhite,
-                    backgroundColor: AppColors.surfaceDark,
-                    onRefresh: () async {
-                      MockDataService.invalidateCache();
-                      await _loadCloudContent();
-                      setState(() {
-                        _feedDataFuture = MockDataService.loadHomeFeed();
-                      });
-                    },
-                    child: SingleChildScrollView(
-                      physics: const BouncingScrollPhysics(),
-                      padding: const EdgeInsets.only(top: 0, bottom: 120),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // --- EDGE-TO-EDGE NOIR HERO BANNER (HORIZON ZERO) ---
-                          ModernHeroBanner(
-                            items: _heroItems,
-                            onWatchNow: _onWatchHeroNow,
-                            onAddList: (hero) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  backgroundColor: AppColors.surfaceDark,
-                                  behavior: SnackBarBehavior.floating,
-                                  duration: const Duration(milliseconds: 1200),
-                                  content: Text('Added "${hero.title}" to Watchlist'),
-                                ),
-                              );
-                            },
-                            onTap: (hero) {
-                              final movie = Movie(
-                                id: hero.id,
-                                title: hero.title,
-                                synopsis: hero.subtitle,
-                                backdropUrl: hero.imageUrl,
-                                posterUrl: hero.imageUrl,
-                                genres: const ['Sci-Fi', 'Action'],
-                                rating: '9.8',
-                                year: '2026',
-                                duration: '2h 28m',
-                                maturityRating: '16+',
-                              );
-                              _navigateToDetail(movie);
-                            },
-                          ),
-
-                          const SizedBox(height: 18),
-
-                          // --- RAIL 1: CONTINUE WATCHING (MATCHING SCREENSHOT) ---
-                          if (continueWatchingList.isNotEmpty) ...[
-                            _buildRailHeader(
-                              title: 'Continue Watching',
-                              onTap: () {},
-                            ),
-                            const SizedBox(height: 12),
-                            SizedBox(
-                              height: isDesktop ? 152 : 132,
-                              child: ListView.separated(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: isDesktop ? 36 : 20,
-                                ),
-                                scrollDirection: Axis.horizontal,
-                                physics: const BouncingScrollPhysics(),
-                                itemCount: continueWatchingList.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 16),
-                                itemBuilder: (context, index) {
-                                  final item = continueWatchingList[index];
-                                  return ContinueWatchingCard(
-                                    item: item,
-                                    onTap: () => _navigateToDetail(item),
-                                    onPlayTap: () => _onPlayMovie(item),
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppColors.noirWhite),
+                    )
+                  : RefreshIndicator(
+                      color: AppColors.noirWhite,
+                      backgroundColor: AppColors.surfaceDark,
+                      onRefresh: _loadCloudContent,
+                      child: SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(),
+                        padding: const EdgeInsets.only(top: 0, bottom: 120),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // --- HERO BANNER FROM SUPABASE ---
+                            if (_heroItems.isNotEmpty) ...[
+                              ModernHeroBanner(
+                                items: _heroItems,
+                                onWatchNow: _onWatchHeroNow,
+                                onAddList: (hero) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: AppColors.surfaceDark,
+                                      behavior: SnackBarBehavior.floating,
+                                      duration: const Duration(milliseconds: 1200),
+                                      content: Text('Added "${hero.title}" to Watchlist'),
+                                    ),
                                   );
                                 },
+                                onTap: (hero) {
+                                  final movie = Movie(
+                                    id: hero.id,
+                                    title: hero.title,
+                                    synopsis: hero.subtitle,
+                                    backdropUrl: hero.imageUrl,
+                                    posterUrl: hero.imageUrl,
+                                    genres: const ['Sci-Fi', 'Action'],
+                                    rating: '9.8',
+                                    year: '2026',
+                                    duration: '2h 28m',
+                                    maturityRating: '16+',
+                                  );
+                                  _navigateToDetail(movie);
+                                },
                               ),
-                            ),
-                            const SizedBox(height: 22),
-                          ],
+                              const SizedBox(height: 18),
+                            ],
 
-                          // --- RAIL 2: FEATURED IN 4K (MATCHING SCREENSHOT) ---
-                          _buildRailHeader(
-                            title: 'Featured in 4K',
-                            onTap: () {},
-                          ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            height: isDesktop ? 144 : 124,
-                            child: ListView.separated(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isDesktop ? 36 : 20,
+                            // --- RAIL 1: CONTINUE WATCHING FROM SUPABASE ---
+                            if (_cloudContinueWatching.isNotEmpty) ...[
+                              _buildRailHeader(
+                                title: 'Continue Watching',
+                                onTap: () {},
                               ),
-                              scrollDirection: Axis.horizontal,
-                              physics: const BouncingScrollPhysics(),
-                              itemCount: _popular4k.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 14),
-                              itemBuilder: (context, index) {
-                                final item = _popular4k[index];
-                                return Popular4kCard(
-                                  item: item,
-                                  onTap: () {
-                                    final movie = Movie(
-                                      id: item.id,
-                                      title: item.title,
-                                      synopsis: item.subtitle,
-                                      backdropUrl: item.id == 'baahubali_2'
-                                          ? 'assets/images/cinema_baahubali_hero.webp'
-                                          : item.id == 'ramayana_part1'
-                                              ? 'assets/images/cinema_ramayana_hero.jpg'
-                                              : item.id == 'dragon_2025'
-                                                  ? 'assets/images/cinema_dragon_hero.jpg'
-                                                  : item.imageUrl,
-                                      posterUrl: item.imageUrl,
-                                      genres: const ['4K UHD', 'Sci-Fi'],
-                                      rating: item.rating,
-                                      year: item.year,
-                                      duration: '2h 15m',
-                                      maturityRating: '16+',
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: isDesktop ? 152 : 132,
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isDesktop ? 36 : 20,
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: _cloudContinueWatching.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                                  itemBuilder: (context, index) {
+                                    final item = _cloudContinueWatching[index];
+                                    return ContinueWatchingCard(
+                                      item: item,
+                                      onTap: () => _navigateToDetail(item),
+                                      onPlayTap: () => _onPlayMovie(item),
                                     );
-                                    _navigateToDetail(movie);
                                   },
+                                ),
+                              ),
+                              const SizedBox(height: 22),
+                            ],
+
+                            // --- RAIL 2: FEATURED IN 4K FROM SUPABASE ---
+                            if (_popular4k.isNotEmpty) ...[
+                              _buildRailHeader(
+                                title: 'Featured in 4K',
+                                onTap: () {},
+                              ),
+                              const SizedBox(height: 12),
+                              SizedBox(
+                                height: isDesktop ? 144 : 124,
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isDesktop ? 36 : 20,
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: _popular4k.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 14),
+                                  itemBuilder: (context, index) {
+                                    final item = _popular4k[index];
+                                    return Popular4kCard(
+                                      item: item,
+                                      onTap: () {
+                                        final movie = Movie(
+                                          id: item.id,
+                                          title: item.title,
+                                          synopsis: item.subtitle,
+                                          backdropUrl: item.imageUrl,
+                                          posterUrl: item.imageUrl,
+                                          genres: const ['4K UHD'],
+                                          rating: item.rating,
+                                          year: item.year,
+                                          duration: '2h 15m',
+                                          maturityRating: '16+',
+                                        );
+                                        _navigateToDetail(movie);
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 30),
+                            ],
+
+                            // --- GENRE FILTER PILLS ---
+                            ModernCategoryHub(
+                              items: _hubItems,
+                              onSelect: (hub) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: AppColors.surfaceDark,
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(milliseconds: 900),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      side: const BorderSide(color: AppColors.glassBorder, width: 0.8),
+                                    ),
+                                    content: Text(
+                                      'Filtering by ${hub.label}',
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
                                 );
                               },
                             ),
-                          ),
 
-                          const SizedBox(height: 30),
+                            const SizedBox(height: 28),
 
-                          // --- GENRE FILTER PILLS (BELOW FOLD) ---
-                          ModernCategoryHub(
-                            items: _hubItems,
-                            onSelect: (hub) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  backgroundColor: AppColors.surfaceDark,
-                                  behavior: SnackBarBehavior.floating,
-                                  duration: const Duration(milliseconds: 900),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    side: const BorderSide(color: AppColors.glassBorder, width: 0.8),
-                                  ),
-                                  content: Text(
-                                    'Filtering by ${hub.label}',
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-
-                          const SizedBox(height: 28),
-
-                          // --- RAIL 3: LIVE CHANNELS & SPORTS ---
-                          _buildRailHeader(
-                            railTag: 'LIVE BROADCASTS',
-                            title: 'Live Channels & Matches',
-                            onTap: () => context.go(RouteNames.explore),
-                          ),
-                          const SizedBox(height: 14),
-                          SizedBox(
-                            height: 240,
-                            child: ListView.separated(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: isDesktop ? 36 : 20,
+                            // --- RAIL 3: LIVE CHANNELS & SPORTS FROM SUPABASE ---
+                            if (_liveMatches.isNotEmpty) ...[
+                              _buildRailHeader(
+                                railTag: 'LIVE BROADCASTS',
+                                title: 'Live Channels & Matches',
+                                onTap: () => context.go(RouteNames.explore),
                               ),
-                              scrollDirection: Axis.horizontal,
-                              physics: const BouncingScrollPhysics(),
-                              itemCount: _liveMatches.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 16),
-                              itemBuilder: (context, index) {
-                                final match = _liveMatches[index];
-                                return LiveMatchCard(
-                                  item: match,
-                                  onTap: () {
-                                    final movie = Movie(
-                                      id: match.id,
-                                      title: match.title,
-                                      synopsis: match.subtitle,
-                                      backdropUrl: match.imageUrl,
-                                      posterUrl: match.imageUrl,
-                                      genres: const ['Live Sports', 'Football'],
-                                      rating: '10.0',
-                                      year: '2026',
-                                      duration: '90m',
-                                      maturityRating: 'All',
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                height: 240,
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isDesktop ? 36 : 20,
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: _liveMatches.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                                  itemBuilder: (context, index) {
+                                    final match = _liveMatches[index];
+                                    return LiveMatchCard(
+                                      item: match,
+                                      onTap: () {
+                                        final movie = Movie(
+                                          id: match.id,
+                                          title: match.title,
+                                          synopsis: match.subtitle,
+                                          backdropUrl: match.imageUrl,
+                                          posterUrl: match.imageUrl,
+                                          genres: const ['Live Sports', 'Football'],
+                                          rating: '10.0',
+                                          year: '2026',
+                                          duration: '90m',
+                                          maturityRating: 'All',
+                                        );
+                                        _onPlayMovie(movie);
+                                      },
                                     );
-                                    _onPlayMovie(movie);
                                   },
-                                );
-                              },
-                            ),
-                          ),
-
-                          const SizedBox(height: 32),
-
-                          // --- RAIL 4: TOP 10 TODAY (DYNAMIC CLOUD SUPABASE CATALOG) ---
-                          if (effectiveTop10.isNotEmpty) ...[
-                            _buildRailHeader(
-                              railTag: 'MOST WATCHED',
-                              title: 'Top 10 Today',
-                              onTap: () {},
-                            ),
-                            const SizedBox(height: 14),
-                            SizedBox(
-                              height: 286,
-                              child: ListView.separated(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: isDesktop ? 36 : 20,
                                 ),
-                                scrollDirection: Axis.horizontal,
-                                physics: const BouncingScrollPhysics(),
-                                itemCount: effectiveTop10.length,
-                                separatorBuilder: (_, __) => const SizedBox(width: 16),
-                                itemBuilder: (context, index) {
-                                  final item = effectiveTop10[index];
-                                  return TopTenCard(
-                                    item: item,
-                                    onTap: () => _navigateToDetail(item),
-                                  );
-                                },
                               ),
-                            ),
+                              const SizedBox(height: 32),
+                            ],
+
+                            // --- RAIL 4: TOP 10 TODAY FROM SUPABASE ---
+                            if (_cloudTop10.isNotEmpty) ...[
+                              _buildRailHeader(
+                                railTag: 'MOST WATCHED',
+                                title: 'Top 10 Today',
+                                onTap: () {},
+                              ),
+                              const SizedBox(height: 14),
+                              SizedBox(
+                                height: 286,
+                                child: ListView.separated(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: isDesktop ? 36 : 20,
+                                  ),
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  itemCount: _cloudTop10.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
+                                  itemBuilder: (context, index) {
+                                    final item = _cloudTop10[index];
+                                    return TopTenCard(
+                                      item: item,
+                                      onTap: () => _navigateToDetail(item),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  );
-                },
-              ),
             ),
           ],
         ),

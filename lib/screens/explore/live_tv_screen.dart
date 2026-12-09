@@ -18,27 +18,27 @@ class LiveTvScreen extends StatefulWidget {
 }
 
 class _LiveTvScreenState extends State<LiveTvScreen> {
-  late List<LiveChannel> _allChannels;
+  List<LiveChannel> _allChannels = [];
   String _selectedCategory = 'All Channels';
   String _searchQuery = '';
-  late LiveChannel _activeChannel;
+  LiveChannel? _activeChannel;
   bool _isMuted = false;
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _allChannels = LiveTvService.getChannels();
-    _activeChannel = _allChannels.first;
     _loadCloudChannels();
   }
 
   Future<void> _loadCloudChannels() async {
     final cloudChannels =
         await SupabaseMediaService().fetchLiveChannelsWithPrograms();
-    if (mounted && cloudChannels.isNotEmpty) {
+    if (mounted) {
       setState(() {
         _allChannels = cloudChannels;
-        _activeChannel = _allChannels.first;
+        _activeChannel = cloudChannels.isNotEmpty ? cloudChannels.first : null;
+        _isLoading = false;
       });
     }
   }
@@ -92,8 +92,43 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final activeProgram = _activeChannel.currentProgram;
     final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.noirWhite),
+        ),
+      );
+    }
+
+    if (_activeChannel == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.live_tv_rounded,
+                  size: 44, color: AppColors.textMuted),
+              const SizedBox(height: 12),
+              Text('No live channels in Supabase yet',
+                  style: AppTypography.titleLarge),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _loadCloudChannels,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Reload'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final activeChannel = _activeChannel!;
+    final activeProgram = activeChannel.currentProgram;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -273,7 +308,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: _buildSpotlightPlayer(context, _activeChannel, activeProgram),
+                child: _buildSpotlightPlayer(context, _activeChannel!, activeProgram),
               ),
             ),
 
@@ -307,7 +342,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
                   separatorBuilder: (_, __) => const SizedBox(width: 14),
                   itemBuilder: (context, index) {
                     final ch = _filteredChannels[index];
-                    final isCurrent = ch.id == _activeChannel.id;
+                    final isCurrent = ch.id == _activeChannel?.id;
 
                     return GestureDetector(
                       onTap: () => _tuneChannel(ch),
@@ -712,7 +747,7 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   }
 
   Widget _buildEpgChannelRow(LiveChannel channel) {
-    final isSelected = channel.id == _activeChannel.id;
+    final isSelected = channel.id == _activeChannel?.id;
     final currentProg = channel.currentProgram;
     final upcomingProg = channel.schedule.length > 1 ? channel.schedule[1] : null;
 

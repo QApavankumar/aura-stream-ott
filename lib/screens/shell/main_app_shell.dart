@@ -7,7 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
-import '../../services/mock_data_service.dart';
+import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
 import '../../widgets/glass_dock/dock_item.dart';
 import '../../widgets/glass_dock/floating_frosted_dock.dart';
@@ -69,121 +69,8 @@ class _MainAppShellState extends State<MainAppShell> {
   }
 
   Future<void> _openQuickSearch(BuildContext context) async {
-    final data = await MockDataService.loadHomeFeed();
+    final catalog = await SupabaseMediaService().fetchMovies();
     if (!context.mounted) return;
-    final catalog = <Movie>[
-      data.hero,
-      ...data.continueWatching,
-      ...data.top10,
-      const Movie(
-        id: 'baahubali_2',
-        title: 'BAAHUBALI 2: THE CONCLUSION',
-        synopsis: 'When Shiva, the son of Bahubali, learns about his heritage, he begins to look for answers in the kingdom of Mahishmati.',
-        backdropUrl: 'assets/images/cinema_baahubali_hero.webp',
-        posterUrl: 'assets/images/cinema_baahubali_poster.jpg',
-        genres: ['Epic', 'Action', 'Drama'],
-        rating: '9.9',
-        year: '2017',
-        maturityRating: 'U/A',
-        duration: '2h 47m',
-      ),
-      const Movie(
-        id: 'ramayana_part1',
-        title: 'RAMAYANA: PART 1',
-        synopsis: 'The timeless epic of dharma and devotion unfolds on an unprecedented IMAX canvas.',
-        backdropUrl: 'assets/images/cinema_ramayana_hero.jpg',
-        posterUrl: 'assets/images/cinema_ramayana.jpg',
-        genres: ['Epic', 'Mythology', 'IMAX 4K'],
-        rating: '9.8',
-        year: '2026',
-        maturityRating: 'U',
-        duration: '2h 55m',
-      ),
-      const Movie(
-        id: 'dragon_2025',
-        title: 'DRAGON',
-        synopsis: 'A rebellious college dropout fakes his way up the corporate ladder until his past catches up.',
-        backdropUrl: 'assets/images/cinema_dragon_hero.jpg',
-        posterUrl: 'assets/images/cinema_dragon.webp',
-        genres: ['Comedy', 'Drama'],
-        rating: '9.3',
-        year: '2025',
-        maturityRating: 'U/A',
-        duration: '2h 35m',
-      ),
-      const Movie(
-        id: 'om_chapter_1',
-        title: 'OM: CHAPTER 1',
-        synopsis: 'Chapter 1: The Blood Wood — Dhanush stars in Rajkumar Periasamy\'s high-stakes action thriller.',
-        backdropUrl: 'assets/images/cinema_om.jpg',
-        posterUrl: 'assets/images/cinema_om.jpg',
-        genres: ['Action', 'Thriller'],
-        rating: '9.4',
-        year: '2026',
-        maturityRating: 'U/A 16+',
-        duration: '2h 28m',
-      ),
-      const Movie(
-        id: 'pop_solaris',
-        title: 'SOLARIS',
-        synopsis: 'An orbital psychologist encounters living memories orbiting a sentient twin star.',
-        backdropUrl: 'assets/images/poster_solaris.jpg',
-        posterUrl: 'assets/images/poster_solaris.jpg',
-        genres: ['Sci-Fi', '4K Dolby Vision'],
-        rating: '9.8',
-        year: '2026',
-        maturityRating: '16+',
-        duration: '2h 18m',
-      ),
-      const Movie(
-        id: 'pop_silent_sea',
-        title: 'THE SILENT SEA',
-        synopsis: 'An arctic research expedition uncovers a submerged signal beneath the polar ice shelf.',
-        backdropUrl: 'assets/images/poster_silent_sea.jpg',
-        posterUrl: 'assets/images/poster_silent_sea.jpg',
-        genres: ['Thriller', 'Sci-Fi'],
-        rating: '9.5',
-        year: '2026',
-        maturityRating: '16+',
-        duration: '2h 08m',
-      ),
-      const Movie(
-        id: 'pop_eclipse',
-        title: 'ECLIPSE',
-        synopsis: 'As the total shadow crosses the outer colonies, humanity races to reignite the solar array.',
-        backdropUrl: 'assets/images/poster_eclipse.jpg',
-        posterUrl: 'assets/images/poster_eclipse.jpg',
-        genres: ['Sci-Fi', 'IMAX 4K'],
-        rating: '9.6',
-        year: '2026',
-        maturityRating: '16+',
-        duration: '2h 22m',
-      ),
-      const Movie(
-        id: 'pop_nocturne',
-        title: 'NOCTURNE',
-        synopsis: 'A nocturnal archivist decodes encrypted broadcasts across a rain-soaked metropolis.',
-        backdropUrl: 'assets/images/poster_nocturne.jpg',
-        posterUrl: 'assets/images/poster_nocturne.jpg',
-        genres: ['Mystery', 'Noir'],
-        rating: '9.4',
-        year: '2026',
-        maturityRating: '18+',
-        duration: '2h 04m',
-      ),
-      const Movie(
-        id: 'pop_voyager',
-        title: 'VOYAGER',
-        synopsis: 'Humankind sends a deep-space vessel beyond the heliosphere toward Proxima Centauri.',
-        backdropUrl: 'assets/images/poster_voyager.jpg',
-        posterUrl: 'assets/images/poster_voyager.jpg',
-        genres: ['Sci-Fi', 'Adventure'],
-        rating: '9.9',
-        year: '2026',
-        maturityRating: 'PG-13',
-        duration: '2h 36m',
-      ),
-    ];
 
     showDialog(
       context: context,

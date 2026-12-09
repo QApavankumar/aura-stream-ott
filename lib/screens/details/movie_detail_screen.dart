@@ -7,7 +7,6 @@ import '../../core/theme/app_typography.dart';
 import '../../core/router/route_names.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
-import '../../services/mock_data_service.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
 import '../../widgets/common/frosted_glass.dart';
@@ -90,41 +89,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   Future<void> _loadRecommendations() async {
     try {
-      final feed = await MockDataService.loadHomeFeed();
+      final movies = await SupabaseMediaService().fetchMovies();
       if (!mounted) return;
       setState(() {
-        _moreLikeThis = [
-          ...feed.top10,
-          ...feed.featuredHeroes,
-          if (feed.categories.isNotEmpty) ...feed.categories.first.movies,
-        ].where((m) => m.id != _resolvedMovie?.id).take(6).toList();
+        _moreLikeThis = movies
+            .where((m) => m.id != _resolvedMovie?.id)
+            .take(6)
+            .toList();
       });
     } catch (_) {}
   }
 
   Future<void> _loadMovieById(String id) async {
     setState(() => _isLoading = true);
-    final feed = await MockDataService.loadHomeFeed();
-
-    Movie? found;
-    if (feed.hero.id == id) {
-      found = feed.hero;
-    } else {
-      found = feed.featuredHeroes.cast<Movie?>().firstWhere((m) => m?.id == id, orElse: () => null) ??
-          feed.top10.cast<Movie?>().firstWhere((m) => m?.id == id, orElse: () => null) ??
-          feed.continueWatching.cast<Movie?>().firstWhere((m) => m?.id == id, orElse: () => null);
-
-      if (found == null) {
-        for (final cat in feed.categories) {
-          found = cat.movies.cast<Movie?>().firstWhere((m) => m?.id == id, orElse: () => null);
-          if (found != null) break;
-        }
-      }
-    }
+    final found = await SupabaseMediaService().fetchMovieById(id);
 
     if (mounted) {
       setState(() {
-        _resolvedMovie = found ?? feed.hero;
+        _resolvedMovie = found;
         _isLoading = false;
       });
       _loadRecommendations();
@@ -161,49 +143,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (item != null && item.seasons.isNotEmpty) {
       return item.seasons;
     }
-    if (item == null) return [];
-    return [
-      Season(
-        seasonNumber: 1,
-        seasonTitle: 'Season 1',
-        episodes: [
-          Episode(
-            episodeNumber: 1,
-            title: '${item.title} - Part 1: Convergence',
-            duration: item.duration,
-            synopsis: item.synopsis,
-            thumbnailUrl: item.backdropUrl,
-          ),
-          Episode(
-            episodeNumber: 2,
-            title: '${item.title} - Part 2: The Singularity',
-            duration: '52m',
-            synopsis: 'Deep within the quantum matrix, unexpected anomalies threaten temporal coherence.',
-            thumbnailUrl: item.posterUrl,
-          ),
-          Episode(
-            episodeNumber: 3,
-            title: '${item.title} - Part 3: Event Horizon',
-            duration: '58m',
-            synopsis: 'The final barrier collapses as the team races against systemic cascade failure.',
-            thumbnailUrl: item.backdropUrl,
-          ),
-        ],
-      ),
-      Season(
-        seasonNumber: 2,
-        seasonTitle: 'Season 2 (New)',
-        episodes: [
-          Episode(
-            episodeNumber: 1,
-            title: 'Resurgence Protocol',
-            duration: '1h 02m',
-            synopsis: 'Three years after the anomaly, a new subspace signal originates from the outer asteroid belt.',
-            thumbnailUrl: item.backdropUrl,
-          ),
-        ],
-      ),
-    ];
+    return [];
   }
 
   void _toggleWatchlist() {
