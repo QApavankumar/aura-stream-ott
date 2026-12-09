@@ -716,6 +716,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(
+                    label: 'Admin Portal',
+                    icon: Icons.admin_panel_settings_rounded,
+                    isSecondary: true,
+                    onPressed: () => context.push(RouteNames.admin),
+                  ),
+                  const SizedBox(height: 12),
+                  AuraGlowButton(
                     label: 'Sign Out of Aura Stream',
                     icon: Icons.logout_rounded,
                     isSecondary: true,

@@ -13,6 +13,7 @@ import '../../screens/player/video_player_screen.dart';
 import '../../models/media_item.dart';
 import '../../screens/explore/live_tv_screen.dart';
 import '../../screens/placeholders/downloads_screen.dart';
+import '../../screens/admin/admin_portal_screen.dart';
 
 // Navigator Keys for Root & Shell Branches
 final GlobalKey<NavigatorState> rootNavigatorKey =
@@ -99,6 +100,13 @@ class AppRouter {
           }
           return const VideoPlayerScreen();
         },
+      ),
+
+      // Admin Portal (Protected /admin route)
+      GoRoute(
+        path: RouteNames.admin,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const AdminPortalScreen(),
       ),
 
       // 6. Main App Shell with StatefulShellRoute for Bottom Dock

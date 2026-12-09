@@ -157,6 +157,40 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Signs in using Email & Password (used by the Admin Portal login gate).
+  Future<bool> signInWithPassword(String email, String password) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final response = await _authService.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (response?.user != null) {
+        _currentUser = AuthUser(
+          id: response!.user!.id,
+          identifier: response.user!.email ?? email.trim(),
+          isPhone: false,
+        );
+        _status = AuthStatus.authenticated;
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
+      _errorMessage = 'Invalid email or password.';
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   // Logout
   void logout() {
     if (_authService.isReady) {
