@@ -32,10 +32,13 @@ class _SplashScreenState extends State<SplashScreen>
     _navTimer = Timer(AppConstants.splashDuration, _navigateNext);
   }
 
-  void _navigateNext() {
+  Future<void> _navigateNext() async {
     if (!mounted) return;
     final auth = context.read<AuthProvider>();
     final profile = context.read<ProfileProvider>();
+
+    await auth.restoreSession();
+    if (!mounted) return;
 
     if (auth.isAuthenticated) {
       if (profile.activeProfile != null) {

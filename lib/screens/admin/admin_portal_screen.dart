@@ -9,6 +9,7 @@ import '../../services/supabase_admin_service.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import '../../widgets/common/aura_text_field.dart';
 import 'widgets/admin_overview_tab.dart';
+import 'widgets/admin_settings_tab.dart';
 import 'widgets/live_tv_manager_tab.dart';
 import 'widgets/media_storage_tab.dart';
 import 'widgets/movies_manager_tab.dart';
@@ -40,6 +41,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     (label: 'Live TV & EPG', icon: Icons.live_tv_rounded),
     (label: 'Media Storage', icon: Icons.cloud_upload_rounded),
     (label: 'Users & VIP', icon: Icons.people_alt_rounded),
+    (label: 'Settings', icon: Icons.settings_rounded),
   ];
 
   @override
@@ -136,13 +138,14 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
           Expanded(
             child: IndexedStack(
               index: _selectedTab,
-              children: const [
-                AdminOverviewTab(),
-                MoviesManagerTab(),
-                SeasonsEpisodesTab(),
-                LiveTvManagerTab(),
-                MediaStorageTab(),
-                UsersManagerTab(),
+              children: [
+                const AdminOverviewTab(),
+                const MoviesManagerTab(),
+                const SeasonsEpisodesTab(),
+                const LiveTvManagerTab(),
+                const MediaStorageTab(),
+                const UsersManagerTab(),
+                AdminSettingsTab(onSignedOut: _verifyAdminAccess),
               ],
             ),
           ),

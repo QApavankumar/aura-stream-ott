@@ -20,7 +20,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _identifierController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
   bool _isPhoneMode = false;
+  bool _obscurePassword = true;
 
   static const String _backdropUrl =
       'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=1400&q=80';
@@ -28,6 +30,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _identifierController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -36,14 +39,28 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _isPhoneMode = isPhone;
       _identifierController.clear();
+      _passwordController.clear();
     });
     context.read<AuthProvider>().clearError();
   }
 
   Future<void> _handleSendOtp() async {
     final auth = context.read<AuthProvider>();
+    if (auth.isLoading) return;
+
     final input = _identifierController.text.trim();
-    final ok = await auth.sendOtp(input, isPhone: _isPhoneMode);
+    if (!_isPhoneMode) {
+      final ok = await auth.loginWithCredentials(
+        identifier: input,
+        password: _passwordController.text,
+      );
+      if (ok && mounted) {
+        context.go(RouteNames.whoIsWatching);
+      }
+      return;
+    }
+
+    final ok = await auth.sendOtp(input, isPhone: true);
     if (ok && mounted) {
       context.push('${RouteNames.login}/verify');
     }
@@ -189,7 +206,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 AuraTextField(
                   controller: _identifierController,
-                  labelText: _isPhoneMode ? 'Mobile Number' : 'Email Address',
+                  labelText:
+                      _isPhoneMode ? 'Mobile Number' : 'Email or Username',
                   hintText:
                       _isPhoneMode ? '+1 (555) 234-5678' : 'alex@cinema.io',
                   prefixIcon:
@@ -197,16 +215,57 @@ class _LoginScreenState extends State<LoginScreen> {
                   keyboardType: _isPhoneMode
                       ? TextInputType.phone
                       : TextInputType.emailAddress,
-                  errorText: auth.errorMessage,
+                  errorText: _isPhoneMode ? auth.errorMessage : null,
                   onChanged: (_) {
                     if (auth.errorMessage != null) auth.clearError();
                   },
-                  onSubmitted: (_) => _handleSendOtp(),
+                  onSubmitted: (_) {
+                    if (_isPhoneMode) _handleSendOtp();
+                  },
                 ),
-                const SizedBox(height: 20),
+                if (!_isPhoneMode) ...[
+                  const SizedBox(height: 14),
+                  AuraTextField(
+                    controller: _passwordController,
+                    labelText: 'Password',
+                    hintText: 'Enter your password',
+                    prefixIcon: Icons.lock_outline_rounded,
+                    obscureText: _obscurePassword,
+                    suffix: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        color: AppColors.textMuted,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                    errorText: auth.errorMessage,
+                    onChanged: (_) {
+                      if (auth.errorMessage != null) auth.clearError();
+                    },
+                    onSubmitted: (_) => _handleSendOtp(),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => context.push(RouteNames.forgotPassword),
+                      child: Text(
+                        'Forgot Password?',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
 
                 AuraGlowButton(
-                  label: 'Continue',
+                  label: _isPhoneMode ? 'Continue' : 'Sign In',
                   isLoading: auth.isLoading,
                   onPressed: _handleSendOtp,
                   width: double.infinity,
@@ -268,6 +327,26 @@ class _LoginScreenState extends State<LoginScreen> {
                       color: AppColors.textPrimary,
                     ),
                   ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      'New to Aura Stream? ',
+                      style: AppTypography.bodySmall,
+                    ),
+                    TextButton(
+                      onPressed: () => context.push(RouteNames.signup),
+                      child: Text(
+                        'Create Account',
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

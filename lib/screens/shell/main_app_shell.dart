@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -151,7 +153,9 @@ class _NoirDesktopNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
     final topPad = MediaQuery.of(context).padding.top;
+    final hPad = ResponsiveLayout.horizontalPadding(width);
     final activeProfile = context.watch<ProfileProvider>().activeProfile;
     final avatarText = (activeProfile?.name.isNotEmpty ?? false)
         ? activeProfile!.name[0].toUpperCase()
@@ -161,7 +165,7 @@ class _NoirDesktopNavBar extends StatelessWidget {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
         child: Container(
-          padding: EdgeInsets.fromLTRB(36, topPad + 12, 36, 12),
+          padding: EdgeInsets.fromLTRB(hPad, topPad + 12, hPad, 12),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
@@ -386,12 +390,21 @@ class _QuickSearchDialog extends StatefulWidget {
 
 class _QuickSearchDialogState extends State<_QuickSearchDialog> {
   final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
   String _query = '';
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String val) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 220), () {
+      if (mounted) setState(() => _query = val);
+    });
   }
 
   @override
@@ -421,7 +434,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
               TextField(
                 controller: _controller,
                 autofocus: true,
-                onChanged: (val) => setState(() => _query = val),
+                onChanged: _onSearchChanged,
                 cursorColor: AppColors.noirWhite,
                 style: AppTypography.bodyLarge.copyWith(color: Colors.white),
                 decoration: InputDecoration(

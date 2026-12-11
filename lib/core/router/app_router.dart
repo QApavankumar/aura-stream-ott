@@ -4,6 +4,11 @@ import 'route_names.dart';
 import '../../screens/splash/splash_screen.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/otp_verification_screen.dart';
+import '../../screens/auth/signup_screen.dart';
+import '../../screens/auth/email_otp_verification_screen.dart';
+import '../../screens/auth/forgot_password_screen.dart';
+import '../../screens/auth/reset_password_otp_screen.dart';
+import '../../screens/auth/reset_password_screen.dart';
 import '../../screens/profile/who_is_watching_screen.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../screens/shell/main_app_shell.dart';
@@ -40,7 +45,7 @@ class AppRouter {
         builder: (context, state) => const SplashScreen(),
       ),
 
-      // 2. Auth Flow: Login & OTP Verification
+      // 2. Auth Flow: Login, Signup, OTP & Password Reset
       GoRoute(
         path: RouteNames.login,
         parentNavigatorKey: rootNavigatorKey,
@@ -52,6 +57,41 @@ class AppRouter {
             builder: (context, state) => const OtpVerificationScreen(),
           ),
         ],
+      ),
+      GoRoute(
+        path: RouteNames.signup,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const SignupScreen(),
+        routes: [
+          GoRoute(
+            path: 'verify',
+            parentNavigatorKey: rootNavigatorKey,
+            builder: (context, state) => EmailOtpVerificationScreen(
+              email: state.extra is String ? state.extra as String : null,
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: RouteNames.forgotPassword,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => const ForgotPasswordScreen(),
+        routes: [
+          GoRoute(
+            path: 'verify',
+            parentNavigatorKey: rootNavigatorKey,
+            builder: (context, state) => ResetPasswordOtpScreen(
+              email: state.extra is String ? state.extra as String : null,
+            ),
+          ),
+        ],
+      ),
+      GoRoute(
+        path: RouteNames.resetPassword,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => ResetPasswordScreen(
+          email: state.extra is String ? state.extra as String : null,
+        ),
       ),
 
       // 3. Profile Selection: "Who's Watching?"
@@ -90,6 +130,7 @@ class AppRouter {
                     ? movie.videoUrl!.trim()
                     : 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
             return VideoPlayerScreen(
+              movieId: movie.id,
               streamUrl: resolvedStreamUrl,
               title: movie.title,
               subtitle: '${movie.year} • ${movie.rating} • ${movie.genres.isNotEmpty ? movie.genres.first : 'Action'}',

@@ -19,6 +19,7 @@ import '../../services/supabase_media_service.dart';
 /// Fullscreen Landscape Futuristic Video Player Screen
 /// Member 1 Video Player Module for OTT Streaming App
 class VideoPlayerScreen extends StatefulWidget {
+  final String? movieId;
   final String videoUrl;
   final String title;
   final String subtitle;
@@ -26,6 +27,7 @@ class VideoPlayerScreen extends StatefulWidget {
 
   const VideoPlayerScreen({
     super.key,
+    this.movieId,
     String? videoUrl,
     String? streamUrl,
     this.title = 'CHRONO HORIZON: VOID ODYSSEY',
@@ -398,7 +400,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
       final profile = context.read<ProfileProvider>().activeProfile;
       if (profile != null) {
-        final id = widget.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+        final id = widget.movieId ??
+            widget.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
         SupabaseMediaService().saveWatchProgress(
           profileId: profile.id,
           movieId: id,

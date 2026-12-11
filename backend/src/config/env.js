@@ -1,0 +1,39 @@
+require('dotenv').config();
+
+const env = {
+  port: parseInt(process.env.PORT || '4000', 10),
+  nodeEnv: process.env.NODE_ENV || 'development',
+  appName: process.env.APP_NAME || 'Aura Stream',
+  corsOrigin: process.env.CORS_ORIGIN || '*',
+
+  databaseUrl: process.env.DATABASE_URL || '',
+  databaseSsl: process.env.DATABASE_SSL !== 'false',
+
+  jwtAccessSecret:
+    process.env.JWT_ACCESS_SECRET || 'dev-only-jwt-access-secret-change-in-prod',
+  jwtResetSecret:
+    process.env.JWT_RESET_SECRET || 'dev-only-jwt-reset-secret-change-in-prod',
+  otpHmacSecret:
+    process.env.OTP_HMAC_SECRET || 'dev-only-otp-hmac-secret-change-in-prod',
+  refreshTokenHmacSecret:
+    process.env.REFRESH_TOKEN_HMAC_SECRET ||
+    'dev-only-refresh-hmac-secret-change-in-prod',
+
+  accessTokenExpiresIn: process.env.ACCESS_TOKEN_EXPIRES_IN || '15m',
+  refreshTokenDays: parseInt(process.env.REFRESH_TOKEN_DAYS || '30', 10),
+  otpExpiryMinutes: parseInt(process.env.OTP_EXPIRY_MINUTES || '5', 10),
+  otpResendCooldownSeconds: parseInt(
+    process.env.OTP_RESEND_COOLDOWN_SECONDS || '60',
+    10
+  ),
+  otpMaxAttempts: parseInt(process.env.OTP_MAX_ATTEMPTS || '5', 10),
+
+  smtpHost: process.env.SMTP_HOST || 'smtp.gmail.com',
+  smtpPort: parseInt(process.env.SMTP_PORT || '465', 10),
+  smtpSecure: process.env.SMTP_SECURE !== 'false',
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPass: process.env.SMTP_PASS || '',
+  smtpFrom: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@aurastream.tv',
+};
+
+module.exports = env;

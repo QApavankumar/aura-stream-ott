@@ -177,30 +177,46 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   void _toggleDownload() {
-    setState(() => _isDownloaded = !_isDownloaded);
+    if (!_isInWatchlist) {
+      _toggleWatchlist();
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.surfaceDark,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.cyanPrimary, width: 0.8),
+          side: const BorderSide(color: AppColors.glassBorderBright, width: 0.8),
         ),
-        content: Text(
-          _isDownloaded
-              ? '4K UHD stream downloaded for offline viewing!'
-              : 'Download removed from local cache.',
-          style: const TextStyle(color: Colors.white),
+        content: const Text(
+          'Offline file caching is unavailable on this platform. Title bookmarked in Watchlist for instant streaming.',
+          style: TextStyle(color: Colors.white),
         ),
-        duration: const Duration(seconds: 2),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
 
   void _showTrailerDialog(Movie media) {
+    final playableTrailer = Movie(
+      id: '${media.id}_trailer',
+      title: '${media.title} (Trailer)',
+      synopsis: media.synopsis,
+      backdropUrl: media.resolvedTrailerThumb,
+      posterUrl: media.posterUrl,
+      genres: media.genres,
+      rating: media.rating,
+      year: media.year,
+      maturityRating: media.maturityRating,
+      duration: 'Trailer',
+      videoUrl: (media.trailerUrl != null && media.trailerUrl!.trim().isNotEmpty)
+          ? media.trailerUrl!.trim()
+          : media.videoUrl,
+    );
+
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.85),
+      barrierColor: Colors.black.withValues(alpha: 0.85),
       builder: (context) {
         return Dialog(
           backgroundColor: Colors.transparent,
@@ -209,15 +225,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             constraints: const BoxConstraints(maxWidth: 680),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(22),
-              color: const Color(0xFF0F1524),
-              border: Border.all(color: AppColors.cyanPrimary.withOpacity(0.5), width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.cyanPrimary.withOpacity(0.3),
-                  blurRadius: 30,
-                  spreadRadius: 2,
-                ),
-              ],
+              color: AppColors.surfaceDark,
+              border: Border.all(color: AppColors.glassBorderBright, width: 1.2),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(21),
@@ -230,20 +239,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       AspectRatio(
                         aspectRatio: 16 / 9,
                         child: CinemaImage(
-                          imageUrl: media.backdropUrl,
+                          imageUrl: media.resolvedTrailerThumb,
                           fit: BoxFit.cover,
                         ),
                       ),
                       Positioned.fill(
                         child: Container(
-                          color: Colors.black.withOpacity(0.35),
+                          color: Colors.black.withValues(alpha: 0.35),
                           child: Center(
                             child: IconButton(
                               iconSize: 64,
-                              icon: const Icon(Icons.play_circle_fill_rounded, color: AppColors.cyanPrimary),
+                              icon: const Icon(Icons.play_circle_fill_rounded, color: AppColors.noirWhite),
                               onPressed: () {
                                 Navigator.pop(context);
-                                _playMovie(media);
+                                _playMovie(playableTrailer);
                               },
                             ),
                           ),

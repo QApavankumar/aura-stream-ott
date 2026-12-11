@@ -25,6 +25,8 @@ dependencies:
   # Backend & Database
   supabase_flutter: ^2.8.0
   file_picker: ^13.6.1
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

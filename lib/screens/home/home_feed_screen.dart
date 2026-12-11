@@ -2,37 +2,25 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../core/responsive/responsive_layout.dart';
+import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/router/route_names.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
-import '../details/movie_detail_screen.dart';
+import '../../widgets/common/noir_states.dart';
+import '../../widgets/common/responsive_hero_artwork.dart';
+import '../../widgets/feed/media_carousel_section.dart';
 import '../../widgets/feed/modern_top_app_bar.dart';
-import '../../widgets/feed/modern_category_hub.dart';
-import '../../widgets/feed/modern_hero_banner.dart';
-import '../../widgets/feed/live_match_card.dart';
-import '../../widgets/feed/popular_4k_card.dart';
-import '../../widgets/feed/continue_watching_card.dart';
-import '../../widgets/feed/top_ten_card.dart';
+import '../details/movie_detail_screen.dart';
 
-/// Next-Gen High-Fidelity Home Screen Feed for Aura Stream.
-///
-/// Pixel-perfect implementation based on the Aura Stream OTT UI reference:
-/// 1. Futuristic Glassmorphic Top App Bar with AURA STREAM logo, Search pill,
-///    Notification alert dot, and Profile avatar with glowing halo ring.
-/// 2. Category / Channel Hub with circular glowing hubs (Live Sports, Sci-Fi,
-///    Cinema, Originals, Indie, HBO Studio, and Story Bubbles).
-/// 3. Massive Hero Banner featuring "CHRONO HORIZON" with centered floating
-///    Frosted Glass HUD ("🔴 LIVE PREMIERE", "4K Ultra HD • Dolby Atmos",
-///    "Watch Now", and "+ List").
-/// 4. Rail 1: "Live Channels & Matches" with widescreen cards, LIVE status pills,
-///    and dynamic animated neon soundwave equalizer visualizers.
-/// 5. Rail 2: "Popular in 4K UHD" with high-contrast cinematic movie cards and
-///    purple "Tags" / "4K HDR" badges.
-/// 6. Continue Watching & Top 10 Today rails with neon progress bars and rankings.
-/// 7. 60 FPS fluid rendering, zero lag, full keyboard/mouse/touch support.
+/// Minimal Cinema Noir Responsive Home Screen Feed for Aura Stream.
+/// - Responsive Hero Banner switching automatically between Desktop (16:9),
+///   Tablet, and Mobile artwork with fallback chain.
+/// - Reusable Supabase-driven content carousels across 12 curated categories.
+/// - Live Watchlist toggle, Continue Watching sync & remove, loading skeletons,
+///   and Realtime catalog refresh.
 class HomeScreenFeed extends StatefulWidget {
   final bool showAppBar;
   final void Function(Movie item)? onMovieSelected;
@@ -51,744 +39,682 @@ class HomeScreenFeed extends StatefulWidget {
   State<HomeScreenFeed> createState() => _HomeScreenFeedState();
 }
 
-/// Backward compatibility alias for Member 2 code.
+/// Backward compatibility alias.
 typedef HomeFeedScreen = HomeScreenFeed;
 
 class _HomeScreenFeedState extends State<HomeScreenFeed> {
   final SupabaseMediaService _mediaService = SupabaseMediaService();
-  String _searchQuery = '';
+  final PageController _heroPageCtrl = PageController();
+
   StreamSubscription? _moviesSubscription;
   bool _isLoading = true;
+  String? _errorMessage;
 
-  List<ModernHeroItem> _heroItems = [];
-  List<LiveMatchItem> _liveMatches = [];
-  List<Popular4kItem> _popular4k = [];
-  List<Movie> _cloudTop10 = [];
-  List<Movie> _cloudContinueWatching = [];
-
-  // Reference Hubs matching the screenshot
-  static const List<ModernHubItem> _hubItems = [
-    ModernHubItem(
-      id: 'hub_sports',
-      label: 'Live Sports',
-      type: HubType.icon,
-      icon: Icons.sports_soccer_rounded,
-      glowColor: Color(0xFF00F2FE),
-    ),
-    ModernHubItem(
-      id: 'hub_scifi',
-      label: 'Sci-Fi',
-      type: HubType.icon,
-      icon: Icons.rocket_launch_rounded,
-      glowColor: Color(0xFF00F2FE),
-    ),
-    ModernHubItem(
-      id: 'hub_cinema',
-      label: 'Cinema',
-      type: HubType.icon,
-      icon: Icons.movie_filter_rounded,
-      glowColor: Color(0xFF00F2FE),
-    ),
-    ModernHubItem(
-      id: 'hub_originals',
-      label: 'Originals',
-      type: HubType.icon,
-      icon: Icons.video_camera_back_rounded,
-      glowColor: Color(0xFF00F2FE),
-    ),
-    ModernHubItem(
-      id: 'hub_indie',
-      label: 'Indie Room',
-      type: HubType.icon,
-      icon: Icons.play_arrow_rounded,
-      glowColor: Color(0xFF4FACFE),
-    ),
-    ModernHubItem(
-      id: 'hub_hbo',
-      label: 'Studio Badge',
-      type: HubType.textBadge,
-      badgeText: 'HBO',
-      glowColor: Color(0xFF9D4EDD),
-    ),
-    ModernHubItem(
-      id: 'hub_anime',
-      label: 'Anime',
-      type: HubType.icon,
-      icon: Icons.auto_awesome_rounded,
-      glowColor: Color(0xFFFF5252),
-    ),
-    ModernHubItem(
-      id: 'bubble_scifi',
-      label: 'Story bubbles',
-      badgeText: 'Sci-Fi',
-      type: HubType.storyBubbleCapsule,
-      imageUrl: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=200&q=80',
-      glowColor: Color(0xFF00F2FE),
-    ),
-    ModernHubItem(
-      id: 'bubble_showy',
-      label: 'Story bubbles',
-      badgeText: 'Showy',
-      type: HubType.storyBubbleCapsule,
-      imageUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=200&q=80',
-      glowColor: Color(0xFF9D4EDD),
-    ),
-    ModernHubItem(
-      id: 'bubble_anime',
-      label: 'Anime',
-      type: HubType.storyAvatar,
-      imageUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?w=200&q=80',
-      glowColor: Color(0xFF00F2FE),
-    ),
-  ];
-
-  // Default Hero Carousel Items (Baahubali 2 as 1st slide + Horizon Zero + Ramayana + Dragon + Tyson Naidu)
-  static const List<ModernHeroItem> _defaultHeroItems = [
-    ModernHeroItem(
-      id: 'baahubali_2',
-      title: 'BAAHUBALI 2: THE CONCLUSION',
-      subtitle: 'When Shiva, the son of Bahubali, learns about his heritage, he begins to look for answers in Mahishmati.',
-      badgeText: 'BLOCKBUSTER 4K',
-      formatInfo: '2017 • Epic Action Drama • 4K Dolby Atmos',
-      imageUrl: 'assets/images/cinema_baahubali_hero.webp',
-    ),
-    ModernHeroItem(
-      id: 'horizon_zero',
-      title: 'HORIZON ZERO',
-      subtitle: 'A lone deep-space surveyor confronts an ancient obsidian monolith above an uncharted canyon.',
-      badgeText: '4K DOLBY VISION',
-      formatInfo: '2026 • Sci-Fi • 4K Dolby Vision',
-      imageUrl: 'assets/images/hero_horizon_zero.jpg',
-    ),
-    ModernHeroItem(
-      id: 'ramayana_part1',
-      title: 'RAMAYANA: PART 1',
-      subtitle: 'The timeless epic of dharma and devotion unfolds on an unprecedented IMAX canvas.',
-      badgeText: 'DIWALI 2026',
-      formatInfo: '2026 • Epic Mythology • Filmed for IMAX',
-      imageUrl: 'assets/images/cinema_ramayana_hero.jpg',
-    ),
-    ModernHeroItem(
-      id: 'dragon_2025',
-      title: 'DRAGON',
-      subtitle: 'A rebellious college dropout fakes his way up the corporate ladder until his past catches up.',
-      badgeText: 'BLOCKBUSTER',
-      formatInfo: '2025 • Comedy Drama • 4K HDR',
-      imageUrl: 'assets/images/cinema_dragon_hero.jpg',
-    ),
-    ModernHeroItem(
-      id: 'om_chapter_1',
-      title: 'OM: CHAPTER 1',
-      subtitle: 'Chapter 1: The Blood Wood — Written & Directed by Rajkumar Periasamy, starring Dhanush.',
-      badgeText: 'AURA EXCLUSIVE',
-      formatInfo: '2026 • Action Thriller • 4K Dolby Atmos',
-      imageUrl: 'assets/images/cinema_om.jpg',
-    ),
-  ];
-
-  // Default Rail 1: Live Channels & Matches
-  static const List<LiveMatchItem> _defaultLiveMatches = [
-    LiveMatchItem(
-      id: 'live_01',
-      title: 'Champions League: Real Madrid vs Man City',
-      subtitle: 'Semifinal Leg 2 • Santiago Bernabéu',
-      imageUrl: 'https://images.unsplash.com/photo-1508098682722-e99c43a406b2?w=800&q=80',
-      isRedBadge: false,
-      statusText: 'LIVE',
-      channel: 'Aura Sport 1 HD',
-    ),
-    LiveMatchItem(
-      id: 'live_02',
-      title: 'Premier League: Arsenal vs Liverpool',
-      subtitle: 'Emirates Stadium • Live Atmos Feed',
-      imageUrl: 'https://images.unsplash.com/photo-1574629810360-7efbbe195018?w=800&q=80',
-      isRedBadge: true,
-      statusText: 'LIVE',
-      channel: 'Aura Premier',
-    ),
-    LiveMatchItem(
-      id: 'live_03',
-      title: 'Derby della Madonnina: Milan vs Inter',
-      subtitle: 'San Siro • Multicam Ultra HD',
-      imageUrl: 'https://images.unsplash.com/photo-1522778119026-d647f0596c20?w=800&q=80',
-      isRedBadge: false,
-      statusText: 'LIVE',
-      channel: 'Aura Calcio',
-    ),
-    LiveMatchItem(
-      id: 'live_04',
-      title: 'Global Cyber Invitational: Grand Finals',
-      subtitle: 'Neo Tokyo Arena • Live Crowd Audio',
-      imageUrl: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=800&q=80',
-      isRedBadge: true,
-      statusText: 'LIVE',
-      channel: 'Esports 4K',
-    ),
-    LiveMatchItem(
-      id: 'live_05',
-      title: 'Formula 1: Monaco Grand Prix Qualifiers',
-      subtitle: 'Circuit de Monaco • Onboard Cameras',
-      imageUrl: 'https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?w=800&q=80',
-      isRedBadge: false,
-      statusText: 'LIVE',
-      channel: 'F1 Live 4K',
-    ),
-  ];
-
-  // Featured in 4K Posters matching screenshot (SOLARIS, THE SILENT SEA, ECLIPSE, NOCTURNE, VOYAGER + Baahubali 2 + Ramayana + Dragon + Tyson Naidu)
-  static const List<Popular4kItem> _defaultPopular4k = [
-    Popular4kItem(
-      id: 'baahubali_2',
-      title: 'BAAHUBALI 2: THE CONCLUSION',
-      subtitle: 'Epic Action Drama • 4K Atmos',
-      tag: '4K ATMOS',
-      imageUrl: 'assets/images/cinema_baahubali_poster.jpg',
-      rating: '9.9',
-      year: '2017',
-    ),
-    Popular4kItem(
-      id: 'pop_solaris',
-      title: 'SOLARIS',
-      subtitle: 'Sci-Fi • 4K Dolby Vision',
-      tag: '4K HDR',
-      imageUrl: 'assets/images/poster_solaris.jpg',
-      rating: '9.8',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'pop_silent_sea',
-      title: 'THE SILENT SEA',
-      subtitle: 'Nordic Survival • 4K HDR',
-      tag: '4K HDR',
-      imageUrl: 'assets/images/poster_silent_sea.jpg',
-      rating: '9.5',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'pop_eclipse',
-      title: 'ECLIPSE',
-      subtitle: 'Cosmic Thriller • IMAX 4K',
-      tag: 'IMAX 4K',
-      imageUrl: 'assets/images/poster_eclipse.jpg',
-      rating: '9.6',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'pop_nocturne',
-      title: 'NOCTURNE',
-      subtitle: 'Neo-Noir Mystery • 4K',
-      tag: '4K UHD',
-      imageUrl: 'assets/images/poster_nocturne.jpg',
-      rating: '9.4',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'pop_voyager',
-      title: 'VOYAGER',
-      subtitle: 'Deep Space Odyssey • Atmos',
-      tag: '4K ATMOS',
-      imageUrl: 'assets/images/poster_voyager.jpg',
-      rating: '9.9',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'ramayana_part1',
-      title: 'RAMAYANA: PART 1',
-      subtitle: 'Epic Mythology • Filmed for IMAX',
-      tag: 'IMAX 4K',
-      imageUrl: 'assets/images/cinema_ramayana.jpg',
-      rating: '9.8',
-      year: '2026',
-    ),
-    Popular4kItem(
-      id: 'dragon_2025',
-      title: 'DRAGON',
-      subtitle: 'Comedy Drama • 4K HDR',
-      tag: '4K HDR',
-      imageUrl: 'assets/images/cinema_dragon.webp',
-      rating: '9.3',
-      year: '2025',
-    ),
-    Popular4kItem(
-      id: 'om_chapter_1',
-      title: 'OM: CHAPTER 1',
-      subtitle: 'Chapter 1: The Blood Wood • Dolby Atmos',
-      tag: '4K ATMOS',
-      imageUrl: 'assets/images/cinema_om.jpg',
-      rating: '9.4',
-      year: '2026',
-    ),
-  ];
+  List<Movie> _heroMovies = [];
+  List<Movie> _allMovies = [];
+  List<Movie> _continueWatching = [];
+  List<Movie> _top10 = [];
+  Set<String> _watchlistIds = {};
+  int _heroIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadCloudContent();
+    _loadFeedData();
+    _initRealtimeStream();
+  }
 
-    // Listen to real-time changes on the Supabase movies catalog
-    _moviesSubscription = _mediaService.watchMovies()?.listen((_) {
-      debugPrint('[HomeScreenFeed] Real-time Supabase update detected. Reloading feed...');
-      _loadCloudContent();
-    });
+  void _initRealtimeStream() {
+    final stream = _mediaService.watchMovies();
+    if (stream != null) {
+      _moviesSubscription = stream.listen((_) {
+        _loadFeedData(silent: true);
+      });
+    }
+  }
+
+  Future<void> _loadFeedData({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    try {
+      final profile = context.read<ProfileProvider>().activeProfile;
+      final profileId = profile?.id;
+
+      final results = await Future.wait([
+        _mediaService.fetchHeroMovies(limit: 6),
+        _mediaService.fetchMovies(limit: 100),
+        _mediaService.fetchTop10(),
+        if (profileId != null)
+          _mediaService.fetchContinueWatching(profileId: profileId)
+        else
+          Future.value(<Movie>[]),
+        if (profileId != null)
+          _mediaService.fetchWatchlist(profileId: profileId)
+        else
+          Future.value(<Movie>[]),
+      ]);
+
+      if (!mounted) return;
+      final watchlist = results[4];
+      setState(() {
+        _heroMovies = results[0];
+        _allMovies = results[1];
+        _top10 = results[2];
+        _continueWatching = results[3];
+        _watchlistIds = watchlist.map((m) => m.id).toSet();
+        if (_heroIndex >= _heroMovies.length) _heroIndex = 0;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Could not load Aura Stream catalog. Please retry.';
+        _isLoading = false;
+      });
+    }
   }
 
   @override
   void dispose() {
     _moviesSubscription?.cancel();
+    _heroPageCtrl.dispose();
     super.dispose();
   }
 
-  /// Dynamically load live catalog & continue watching from Supabase Cloud
-  Future<void> _loadCloudContent() async {
-    if (!_mediaService.isReady) {
-      if (mounted) setState(() => _isLoading = false);
-      return;
-    }
-
-    try {
-      final cloudHeroes = await _mediaService.fetchHeroItems();
-      final cloudMatches = await _mediaService.fetchLiveMatches();
-      final cloudPopular = await _mediaService.fetchPopular4k();
-      final cloudTop10 = await _mediaService.fetchTop10();
-
-      final profile = context.read<ProfileProvider>().activeProfile;
-      List<Movie> continueWatching = [];
-      if (profile != null) {
-        continueWatching = await _mediaService.fetchContinueWatching(profileId: profile.id);
-      }
-
-      if (mounted) {
-        setState(() {
-          _heroItems = cloudHeroes;
-          _liveMatches = cloudMatches;
-          _popular4k = cloudPopular;
-          _cloudTop10 = cloudTop10;
-          _cloudContinueWatching = continueWatching;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      debugPrint('[HomeScreenFeed] Cloud content fetch error: $e');
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  void _navigateToDetail(Movie item) {
+  void _openDetails(Movie movie) {
     if (widget.onMovieSelected != null) {
-      widget.onMovieSelected!(item);
+      widget.onMovieSelected!(movie);
       return;
     }
-
     try {
-      context.push('/movie/${item.id}', extra: item);
+      context.push('/movie/${movie.id}', extra: movie);
     } catch (_) {
       Navigator.of(context).push(
-        PageRouteBuilder(
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              MovieDetailScreen(item: item),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            const begin = Offset(0.0, 0.08);
-            const end = Offset.zero;
-            const curve = Curves.easeOutCubic;
-            final tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
-            return SlideTransition(
-              position: animation.drive(tween),
-              child: FadeTransition(opacity: animation, child: child),
-            );
-          },
-        ),
+        MaterialPageRoute(builder: (_) => MovieDetailScreen(item: movie)),
       );
     }
   }
 
-  void _onPlayMovie(Movie item) {
+  void _playMovie(Movie movie) {
     if (widget.onPlayMovie != null) {
-      widget.onPlayMovie!(item);
+      widget.onPlayMovie!(movie);
       return;
     }
-
-    try {
-      context.push('/player', extra: item);
-    } catch (_) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: AppColors.surfaceDark,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.glassBorder, width: 0.8),
-          ),
-          content: Text(
-            'Starting streaming for "${item.title}"...',
-            style: AppTypography.bodyMedium.copyWith(color: Colors.white),
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
+    context.push(RouteNames.player, extra: movie);
   }
 
-  void _onWatchHeroNow(ModernHeroItem hero) {
-    final movie = Movie(
-      id: hero.id,
-      title: hero.title,
-      synopsis: hero.subtitle,
-      backdropUrl: hero.imageUrl,
-      posterUrl: hero.imageUrl,
-      genres: const ['Sci-Fi', 'Action', '4K UHD'],
-      rating: '9.9',
-      year: '2026',
-      duration: '2h 30m',
-      maturityRating: '16+',
-      badge: hero.badgeText,
-      videoUrl: hero.videoUrl,
+  Future<void> _toggleWatchlist(Movie movie) async {
+    final profile = context.read<ProfileProvider>().activeProfile;
+    if (profile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a profile to manage Watchlist.')),
+      );
+      return;
+    }
+    final added = await _mediaService.toggleWatchlist(
+      profileId: profile.id,
+      movieId: movie.id,
     );
-    _onPlayMovie(movie);
+    if (!mounted) return;
+    setState(() {
+      if (added) {
+        _watchlistIds.add(movie.id);
+      } else {
+        _watchlistIds.remove(movie.id);
+      }
+    });
+  }
+
+  Future<void> _removeContinueWatching(Movie movie) async {
+    final profile = context.read<ProfileProvider>().activeProfile;
+    if (profile == null) return;
+    setState(() {
+      _continueWatching.removeWhere((m) => m.id == movie.id);
+    });
+    await _mediaService.removeFromContinueWatching(
+      profileId: profile.id,
+      movieId: movie.id,
+    );
+  }
+
+  List<Movie> _filterByGenres(List<String> keywords) {
+    final lower = keywords.map((k) => k.toLowerCase()).toList();
+    return _allMovies.where((m) {
+      final genresLower = m.genres.map((g) => g.toLowerCase()).toList();
+      return lower.any((k) => genresLower.any((g) => g.contains(k)));
+    }).toList();
+  }
+
+  List<({String title, List<Movie> items, bool isLandscape})> _buildCarousels() {
+    final trending = _allMovies
+        .where((m) => m.isHero || m.isFeatured || m.isPopular4k)
+        .toList();
+    final popular = _allMovies.where((m) => m.isPopular4k).toList();
+    final kids = _allMovies
+        .where((m) =>
+            m.maturityRating.toUpperCase() == 'ALL' ||
+            m.maturityRating.toUpperCase().contains('7+') ||
+            m.genres.any((g) =>
+                g.toLowerCase().contains('family') ||
+                g.toLowerCase().contains('kids') ||
+                g.toLowerCase().contains('animation')))
+        .toList();
+    final originals = _allMovies
+        .where((m) =>
+            m.isVip ||
+            (m.badge ?? '').toLowerCase().contains('original') ||
+            m.genres.any((g) => g.toLowerCase().contains('original')))
+        .toList();
+
+    final recommended = _allMovies.reversed.toList();
+
+    final sections = <({String title, List<Movie> items, bool isLandscape})>[
+      (
+        title: 'Trending Now',
+        items: trending.isNotEmpty ? trending : _allMovies.take(10).toList(),
+        isLandscape: false,
+      ),
+      if (_continueWatching.isNotEmpty)
+        (
+          title: 'Continue Watching',
+          items: _continueWatching,
+          isLandscape: true,
+        ),
+      (
+        title: 'Popular Movies',
+        items: popular.isNotEmpty ? popular : _allMovies.take(12).toList(),
+        isLandscape: false,
+      ),
+      (
+        title: 'Recently Added',
+        items: _allMovies,
+        isLandscape: false,
+      ),
+      (
+        title: 'Recommended For You',
+        items: recommended,
+        isLandscape: false,
+      ),
+      (
+        title: 'Top Rated',
+        items: _top10,
+        isLandscape: false,
+      ),
+      (
+        title: 'Action & Adventure',
+        items: _filterByGenres(['action', 'adventure', 'sci-fi']),
+        isLandscape: false,
+      ),
+      (
+        title: 'Comedy',
+        items: _filterByGenres(['comedy']),
+        isLandscape: false,
+      ),
+      (
+        title: 'Drama',
+        items: _filterByGenres(['drama', 'history', 'epic']),
+        isLandscape: false,
+      ),
+      (
+        title: 'Thriller',
+        items: _filterByGenres(['thriller', 'mystery', 'crime']),
+        isLandscape: false,
+      ),
+      (
+        title: 'Original Content',
+        items: originals,
+        isLandscape: false,
+      ),
+      (
+        title: 'Kids & Family',
+        items: kids,
+        isLandscape: false,
+      ),
+    ];
+
+    return sections.where((s) => s.items.isNotEmpty).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final activeProfile = context.watch<ProfileProvider>().activeProfile;
-    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
+    final hPad = ResponsiveLayout.horizontalPadding(width);
+    final isMobile = ResponsiveLayout.isMobile(width);
+    final heroHeight = ResponsiveLayout.heroHeight(width, size.height);
+
+    if (_isLoading) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            NoirSkeletonBox(
+              width: width,
+              height: heroHeight,
+              borderRadius: BorderRadius.zero,
+            ),
+            const SizedBox(height: 28),
+            NoirCarouselSkeleton(
+              cardWidth: ResponsiveLayout.posterCardWidth(width),
+              cardHeight: ResponsiveLayout.posterCardWidth(width) * 1.48,
+              padding: EdgeInsets.symmetric(horizontal: hPad),
+            ),
+            const SizedBox(height: 28),
+            NoirCarouselSkeleton(
+              cardWidth: ResponsiveLayout.posterCardWidth(width),
+              cardHeight: ResponsiveLayout.posterCardWidth(width) * 1.48,
+              padding: EdgeInsets.symmetric(horizontal: hPad),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: NoirErrorView(
+          message: _errorMessage!,
+          onRetry: _loadFeedData,
+        ),
+      );
+    }
+
+    if (_allMovies.isEmpty && _heroMovies.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        body: NoirEmptyState(
+          icon: Icons.movie_creation_outlined,
+          title: 'Catalog is empty',
+          subtitle:
+              'Add movies or series inside the Admin Portal (/admin) to populate Aura Stream.',
+          actionLabel: 'Reload Catalog',
+          onAction: _loadFeedData,
+        ),
+      );
+    }
+
+    final heroSlides =
+        _heroMovies.isNotEmpty ? _heroMovies : [_allMovies.first];
+    final carousels = _buildCarousels();
 
     return Scaffold(
       backgroundColor: AppColors.background,
-      body: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            if (!isDesktop || widget.showAppBar)
-              ModernTopAppBar(
-                activeProfile: activeProfile,
-                onSearch: (query) => setState(() => _searchQuery = query),
-                onNotificationTap: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      backgroundColor: AppColors.surfaceDark,
-                      behavior: SnackBarBehavior.floating,
-                      content: const Text('Notifications: 2 Live Premieres Scheduled Today!'),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  );
-                },
-                onProfileTap: () => context.go(RouteNames.whoIsWatching),
+      body: RefreshIndicator(
+        color: AppColors.noirWhite,
+        backgroundColor: AppColors.surfaceDark,
+        onRefresh: () => _loadFeedData(),
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          slivers: [
+            if (widget.showAppBar)
+              SliverToBoxAdapter(
+                child: ModernTopAppBar(
+                  onSearch: (_) {},
+                ),
               ),
 
-            // 2. Scrollable Body (100% Supabase Database Driven)
-            Expanded(
-              child: _isLoading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.noirWhite),
-                    )
-                  : (_heroItems.isEmpty &&
-                          _popular4k.isEmpty &&
-                          _liveMatches.isEmpty &&
-                          _cloudTop10.isEmpty &&
-                          _cloudContinueWatching.isEmpty)
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.cloud_off_rounded,
-                                    size: 44, color: AppColors.textMuted),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'No movies loaded from Supabase',
-                                  style: AppTypography.titleLarge,
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Check Supabase table grants (SELECT for anon/authenticated) or seed movies.',
-                                  style: AppTypography.bodySmall,
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 16),
-                                OutlinedButton.icon(
-                                  onPressed: () {
-                                    setState(() => _isLoading = true);
-                                    _loadCloudContent();
-                                  },
-                                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                                  label: const Text('Retry'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : RefreshIndicator(
-                      color: AppColors.noirWhite,
-                      backgroundColor: AppColors.surfaceDark,
-                      onRefresh: _loadCloudContent,
-                      child: SingleChildScrollView(
-                        physics: const BouncingScrollPhysics(),
-                        padding: const EdgeInsets.only(top: 0, bottom: 120),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // --- HERO BANNER FROM SUPABASE ---
-                            if (_heroItems.isNotEmpty) ...[
-                              ModernHeroBanner(
-                                items: _heroItems,
-                                onWatchNow: _onWatchHeroNow,
-                                onAddList: (hero) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      backgroundColor: AppColors.surfaceDark,
-                                      behavior: SnackBarBehavior.floating,
-                                      duration: const Duration(milliseconds: 1200),
-                                      content: Text('Added "${hero.title}" to Watchlist'),
-                                    ),
-                                  );
-                                },
-                                onTap: (hero) {
-                                  final movie = Movie(
-                                    id: hero.id,
-                                    title: hero.title,
-                                    synopsis: hero.subtitle,
-                                    backdropUrl: hero.imageUrl,
-                                    posterUrl: hero.imageUrl,
-                                    genres: const ['Sci-Fi', 'Action'],
-                                    rating: '9.8',
-                                    year: '2026',
-                                    duration: '2h 28m',
-                                    maturityRating: '16+',
-                                    videoUrl: hero.videoUrl,
-                                  );
-                                  _navigateToDetail(movie);
-                                },
-                              ),
-                              const SizedBox(height: 18),
-                            ],
+            // 1. Responsive Hero Section
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: heroHeight,
+                child: Stack(
+                  children: [
+                    PageView.builder(
+                      controller: _heroPageCtrl,
+                      itemCount: heroSlides.length,
+                      onPageChanged: (i) => setState(() => _heroIndex = i),
+                      itemBuilder: (context, idx) {
+                        final movie = heroSlides[idx];
+                        return _HeroSlideView(
+                          movie: movie,
+                          isMobile: isMobile,
+                          hPad: hPad,
+                          isInWatchlist: _watchlistIds.contains(movie.id),
+                          onPlay: () => _playMovie(movie),
+                          onInfo: () => _openDetails(movie),
+                          onToggleWatchlist: () => _toggleWatchlist(movie),
+                        );
+                      },
+                    ),
 
-                            // --- RAIL 1: CONTINUE WATCHING FROM SUPABASE ---
-                            if (_cloudContinueWatching.isNotEmpty) ...[
-                              _buildRailHeader(
-                                title: 'Continue Watching',
-                                onTap: () {},
+                    // Slide Indicator Dots
+                    if (heroSlides.length > 1)
+                      Positioned(
+                        right: hPad,
+                        bottom: 24,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(heroSlides.length, (i) {
+                            final active = i == _heroIndex;
+                            return GestureDetector(
+                              onTap: () => _heroPageCtrl.animateToPage(
+                                i,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOut,
                               ),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                height: isDesktop ? 152 : 132,
-                                child: ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: isDesktop ? 36 : 20,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _cloudContinueWatching.length,
-                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
-                                  itemBuilder: (context, index) {
-                                    final item = _cloudContinueWatching[index];
-                                    return ContinueWatchingCard(
-                                      item: item,
-                                      onTap: () => _navigateToDetail(item),
-                                      onPlayTap: () => _onPlayMovie(item),
-                                    );
-                                  },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                width: active ? 22 : 7,
+                                height: 7,
+                                margin: const EdgeInsets.only(left: 6),
+                                decoration: BoxDecoration(
+                                  color: active
+                                      ? AppColors.noirWhite
+                                      : Colors.white.withValues(alpha: 0.35),
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                               ),
-                              const SizedBox(height: 22),
-                            ],
-
-                            // --- RAIL 2: FEATURED IN 4K FROM SUPABASE ---
-                            if (_popular4k.isNotEmpty) ...[
-                              _buildRailHeader(
-                                title: 'Featured in 4K',
-                                onTap: () {},
-                              ),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                height: isDesktop ? 144 : 124,
-                                child: ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: isDesktop ? 36 : 20,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _popular4k.length,
-                                  separatorBuilder: (_, __) => const SizedBox(width: 14),
-                                  itemBuilder: (context, index) {
-                                    final item = _popular4k[index];
-                                    return Popular4kCard(
-                                      item: item,
-                                      onTap: () {
-                                        final movie = Movie(
-                                          id: item.id,
-                                          title: item.title,
-                                          synopsis: item.subtitle,
-                                          backdropUrl: item.imageUrl,
-                                          posterUrl: item.imageUrl,
-                                          genres: const ['4K UHD'],
-                                          rating: item.rating,
-                                          year: item.year,
-                                          duration: '2h 15m',
-                                          maturityRating: '16+',
-                                          videoUrl: item.videoUrl,
-                                        );
-                                        _navigateToDetail(movie);
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 30),
-                            ],
-
-                            // --- GENRE FILTER PILLS ---
-                            ModernCategoryHub(
-                              items: _hubItems,
-                              onSelect: (hub) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: AppColors.surfaceDark,
-                                    behavior: SnackBarBehavior.floating,
-                                    duration: const Duration(milliseconds: 900),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      side: const BorderSide(color: AppColors.glassBorder, width: 0.8),
-                                    ),
-                                    content: Text(
-                                      'Filtering by ${hub.label}',
-                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-
-                            const SizedBox(height: 28),
-
-                            // --- RAIL 3: LIVE CHANNELS & SPORTS FROM SUPABASE ---
-                            if (_liveMatches.isNotEmpty) ...[
-                              _buildRailHeader(
-                                railTag: 'LIVE BROADCASTS',
-                                title: 'Live Channels & Matches',
-                                onTap: () => context.go(RouteNames.explore),
-                              ),
-                              const SizedBox(height: 14),
-                              SizedBox(
-                                height: 240,
-                                child: ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: isDesktop ? 36 : 20,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _liveMatches.length,
-                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
-                                  itemBuilder: (context, index) {
-                                    final match = _liveMatches[index];
-                                    return LiveMatchCard(
-                                      item: match,
-                                      onTap: () {
-                                        final movie = Movie(
-                                          id: match.id,
-                                          title: match.title,
-                                          synopsis: match.subtitle,
-                                          backdropUrl: match.imageUrl,
-                                          posterUrl: match.imageUrl,
-                                          genres: const ['Live Sports', 'Football'],
-                                          rating: '10.0',
-                                          year: '2026',
-                                          duration: '90m',
-                                          maturityRating: 'All',
-                                          videoUrl: match.videoUrl,
-                                        );
-                                        _onPlayMovie(movie);
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 32),
-                            ],
-
-                            // --- RAIL 4: TOP 10 TODAY FROM SUPABASE ---
-                            if (_cloudTop10.isNotEmpty) ...[
-                              _buildRailHeader(
-                                railTag: 'MOST WATCHED',
-                                title: 'Top 10 Today',
-                                onTap: () {},
-                              ),
-                              const SizedBox(height: 14),
-                              SizedBox(
-                                height: 286,
-                                child: ListView.separated(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: isDesktop ? 36 : 20,
-                                  ),
-                                  scrollDirection: Axis.horizontal,
-                                  physics: const BouncingScrollPhysics(),
-                                  itemCount: _cloudTop10.length,
-                                  separatorBuilder: (_, __) => const SizedBox(width: 16),
-                                  itemBuilder: (context, index) {
-                                    final item = _cloudTop10[index];
-                                    return TopTenCard(
-                                      item: item,
-                                      onTap: () => _navigateToDetail(item),
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                          ],
+                            );
+                          }),
                         ),
                       ),
+
+                    // Desktop Left/Right Hero Arrows
+                    if (!isMobile && heroSlides.length > 1) ...[
+                      Positioned(
+                        left: 14,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _HeroArrowButton(
+                            icon: Icons.chevron_left_rounded,
+                            onTap: () {
+                              final prev = (_heroIndex - 1 + heroSlides.length) %
+                                  heroSlides.length;
+                              _heroPageCtrl.animateToPage(
+                                prev,
+                                duration: const Duration(milliseconds: 350),
+                                curve: Curves.easeOutCubic,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 14,
+                        top: 0,
+                        bottom: 0,
+                        child: Center(
+                          child: _HeroArrowButton(
+                            icon: Icons.chevron_right_rounded,
+                            onTap: () {
+                              final next = (_heroIndex + 1) % heroSlides.length;
+                              _heroPageCtrl.animateToPage(
+                                next,
+                                duration: const Duration(milliseconds: 350),
+                                curve: Curves.easeOutCubic,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+
+            // 2. Reusable Supabase-Driven Content Carousels
+            SliverToBoxAdapter(
+              child: MaxContentWidth(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: 16),
+                    ...carousels.map(
+                      (section) => MediaCarouselSection(
+                        title: section.title,
+                        items: section.items,
+                        isLandscape: section.isLandscape,
+                        watchlistIds: _watchlistIds,
+                        onMovieTap: _openDetails,
+                        onPlayTap: _playMovie,
+                        onWatchlistToggle: _toggleWatchlist,
+                        onRemoveContinueWatching:
+                            section.title == 'Continue Watching'
+                                ? _removeContinueWatching
+                                : null,
+                      ),
                     ),
+                    SizedBox(height: isMobile ? 110 : 48),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _buildRailHeader({
-    String? railTag,
-    required String title,
-    VoidCallback? onTap,
-  }) {
-    final isDesktop = MediaQuery.sizeOf(context).width >= 768;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: isDesktop ? 36 : 20),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (railTag != null) ...[
-                Text(
-                  railTag,
-                  style: AppTypography.badge.copyWith(
-                    color: AppColors.textMuted,
-                    fontSize: 10.5,
-                  ),
+class _HeroSlideView extends StatelessWidget {
+  final Movie movie;
+  final bool isMobile;
+  final double hPad;
+  final bool isInWatchlist;
+  final VoidCallback onPlay;
+  final VoidCallback onInfo;
+  final VoidCallback onToggleWatchlist;
+
+  const _HeroSlideView({
+    required this.movie,
+    required this.isMobile,
+    required this.hPad,
+    required this.isInWatchlist,
+    required this.onPlay,
+    required this.onInfo,
+    required this.onToggleWatchlist,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ResponsiveHeroArtwork(movie: movie),
+        MaxContentWidth(
+          child: Align(
+            alignment: Alignment.bottomLeft,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 26),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: isMobile ? double.infinity : 640,
                 ),
-                const SizedBox(height: 2),
-              ],
-              Text(
-                title,
-                style: AppTypography.h2.copyWith(fontSize: 19),
-              ),
-            ],
-          ),
-          InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
-            child: const Padding(
-              padding: EdgeInsets.all(4.0),
-              child: Icon(
-                Icons.arrow_forward_ios_rounded,
-                size: 13,
-                color: AppColors.textSecondary,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Featured pill
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppColors.glassBorderBright),
+                      ),
+                      child: Text(
+                        (movie.badge ?? '').isNotEmpty
+                            ? movie.badge!.toUpperCase()
+                            : 'FEATURED PREMIERE',
+                        style: AppTypography.badge.copyWith(
+                          color: AppColors.noirWhite,
+                          fontSize: 10,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    Text(
+                      movie.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.h1.copyWith(
+                        fontSize: isMobile ? 28 : 42,
+                        height: 1.08,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Metadata row
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '★ ${movie.rating}',
+                          style: AppTypography.bodySmall.copyWith(
+                            color: AppColors.noirWhite,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const Text('•',
+                            style: TextStyle(color: AppColors.textMuted)),
+                        Text(movie.year, style: AppTypography.bodySmall),
+                        const Text('•',
+                            style: TextStyle(color: AppColors.textMuted)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: AppColors.glassBorder),
+                          ),
+                          child: Text(
+                            movie.maturityRating,
+                            style: AppTypography.badge.copyWith(fontSize: 10),
+                          ),
+                        ),
+                        const Text('•',
+                            style: TextStyle(color: AppColors.textMuted)),
+                        Text(movie.duration, style: AppTypography.bodySmall),
+                        if (movie.genres.isNotEmpty) ...[
+                          const Text('•',
+                              style: TextStyle(color: AppColors.textMuted)),
+                          Text(
+                            movie.genres.take(2).join(' / '),
+                            style: AppTypography.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+
+                    Text(
+                      movie.synopsis,
+                      maxLines: isMobile ? 2 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.bodyMedium.copyWith(
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // CTAs (Play Now + More Info + Watchlist)
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.noirWhite,
+                            foregroundColor: AppColors.background,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          onPressed: onPlay,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                          label: Text(
+                            'Play Now',
+                            style: AppTypography.button.copyWith(
+                              color: AppColors.background,
+                            ),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.noirWhite,
+                            backgroundColor: Colors.black.withValues(alpha: 0.5),
+                            side: const BorderSide(
+                                color: AppColors.glassBorderBright),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          onPressed: onInfo,
+                          icon: const Icon(Icons.info_outline_rounded, size: 18),
+                          label: const Text('More Info'),
+                        ),
+                        IconButton.outlined(
+                          tooltip: isInWatchlist
+                              ? 'In Watchlist'
+                              : 'Add to Watchlist',
+                          style: IconButton.styleFrom(
+                            foregroundColor: AppColors.noirWhite,
+                            backgroundColor: isInWatchlist
+                                ? AppColors.noirWhite.withValues(alpha: 0.2)
+                                : Colors.black.withValues(alpha: 0.45),
+                            side: const BorderSide(
+                                color: AppColors.glassBorderBright),
+                          ),
+                          onPressed: onToggleWatchlist,
+                          icon: Icon(
+                            isInWatchlist
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_add_outlined,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+class _HeroArrowButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _HeroArrowButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.52),
+      shape: const CircleBorder(
+        side: BorderSide(color: AppColors.glassBorder),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Icon(icon, color: AppColors.noirWhite, size: 24),
+        ),
       ),
     );
   }

@@ -25,19 +25,51 @@ class SupabaseMediaService {
     }
   }
 
-  /// Fetch all movies from the Supabase catalog.
-  Future<List<Movie>> fetchMovies() async {
+  /// Fetch paginated movies from the Supabase catalog.
+  Future<List<Movie>> fetchMovies({int limit = 60, int offset = 0}) async {
     if (!isReady) return [];
 
     try {
       final response = await _client!
           .from('movies')
           .select()
-          .order('created_at', ascending: false);
+          .order('created_at', ascending: false)
+          .range(offset, offset + limit - 1);
       final List<dynamic> data = response as List<dynamic>;
-      return data.map((json) => _mapJsonToMovie(json as Map<String, dynamic>)).toList();
+      return data
+          .map((json) => _mapJsonToMovie(json as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       debugPrint('[SupabaseMediaService] fetchMovies error: $e');
+      return [];
+    }
+  }
+
+  /// Fetch hero movies as full [Movie] models (supporting responsive artwork fallback).
+  Future<List<Movie>> fetchHeroMovies({int limit = 6}) async {
+    if (!isReady) return [];
+
+    try {
+      var response = await _client!
+          .from('movies')
+          .select()
+          .eq('is_hero', true)
+          .order('created_at', ascending: false)
+          .limit(limit);
+
+      List<dynamic> data = response as List<dynamic>;
+      if (data.isEmpty) {
+        data = await _client!
+            .from('movies')
+            .select()
+            .order('created_at', ascending: false)
+            .limit(3) as List<dynamic>;
+      }
+      return data
+          .map((json) => _mapJsonToMovie(json as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchHeroMovies error: $e');
       return [];
     }
   }
@@ -333,6 +365,68 @@ class SupabaseMediaService {
     }
   }
 
+  /// Remove a single item from Continue Watching (`watch_history`).
+  Future<void> removeFromContinueWatching({
+    required String profileId,
+    required String movieId,
+  }) async {
+    if (!isReady) return;
+    try {
+      await _client!
+          .from('watch_history')
+          .delete()
+          .eq('profile_id', profileId)
+          .eq('movie_id', movieId);
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] removeFromContinueWatching error: $e');
+    }
+  }
+
+  /// Fetch saved Watchlist movies for the active profile.
+  Future<List<Movie>> fetchWatchlist({required String profileId}) async {
+    if (!isReady) return [];
+    try {
+      final response = await _client!
+          .from('watchlist')
+          .select('added_at, movies(*)')
+          .eq('profile_id', profileId)
+          .order('added_at', ascending: false);
+
+      final List<dynamic> data = response as List<dynamic>;
+      final List<Movie> list = [];
+      for (final item in data) {
+        final movieData = item['movies'] as Map<String, dynamic>?;
+        if (movieData != null) {
+          list.add(_mapJsonToMovie(movieData));
+        }
+      }
+      return list;
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchWatchlist error: $e');
+      return [];
+    }
+  }
+
+  /// Fetch saved playback progress fraction (0.0..1.0) for resume support.
+  Future<double?> fetchWatchProgress({
+    required String profileId,
+    required String movieId,
+  }) async {
+    if (!isReady) return null;
+    try {
+      final row = await _client!
+          .from('watch_history')
+          .select('progress')
+          .eq('profile_id', profileId)
+          .eq('movie_id', movieId)
+          .maybeSingle();
+      if (row == null) return null;
+      return (row['progress'] as num?)?.toDouble();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Fetch seasons and episodes for a series/movie from Supabase.
   Future<List<Season>> fetchSeasonsWithEpisodes(String movieId) async {
     if (!isReady) return [];
@@ -407,16 +501,17 @@ class SupabaseMediaService {
 
         return LiveChannel(
           id: ch['id'] as String? ?? '',
-          number: ch['number'] as String? ?? '101',
+          number: ch['number']?.toString() ?? '101',
           name: ch['name'] as String? ?? 'Channel',
           category: ch['category'] as String? ?? 'Live',
           logoUrl: ch['logo_url'] as String? ?? '',
           streamUrl: ch['stream_url'] as String? ?? '',
-          currentViewers: ch['current_viewers'] as String? ?? '0',
+          currentViewers: ch['current_viewers']?.toString() ?? '0',
           themeColor: parsedColor,
+          isActive: ch['is_active'] != false,
           schedule: schedule,
         );
-      }).toList();
+      }).where((c) => c.isActive).toList();
     } catch (e) {
       debugPrint('[SupabaseMediaService] fetchLiveChannelsWithPrograms error: $e');
       return [];
@@ -442,20 +537,40 @@ class SupabaseMediaService {
       parsedGenres = (json['genres'] as List).map((g) => g.toString()).toList();
     }
 
+    List<CastMember> parsedCast = [];
+    final rawCast = json['cast_crew'] ?? json['cast'];
+    if (rawCast is List) {
+      parsedCast = rawCast
+          .whereType<Map>()
+          .map((c) => CastMember.fromJson(Map<String, dynamic>.from(c)))
+          .toList();
+    }
+
     return Movie(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? 'Untitled',
       synopsis: json['synopsis'] as String? ?? '',
       backdropUrl: json['backdrop_url'] as String? ?? '',
       posterUrl: json['poster_url'] as String? ?? '',
+      tabletHeroUrl: json['tablet_hero_url'] as String?,
+      mobileHeroUrl: json['mobile_hero_url'] as String? ??
+          json['mobile_poster_url'] as String?,
+      trailerThumbnailUrl: json['trailer_thumbnail_url'] as String?,
       genres: parsedGenres,
-      rating: json['rating'] as String? ?? '9.0',
-      year: json['year'] as String? ?? '2026',
+      rating: json['rating']?.toString() ?? '9.0',
+      year: json['year']?.toString() ?? '2026',
       maturityRating: json['maturity_rating'] as String? ?? '16+',
       duration: json['duration'] as String? ?? '2h 15m',
       badge: json['badge'] as String?,
       videoUrl: _resolveStreamUrl(json),
       trailerUrl: json['trailer_url'] as String?,
+      isHero: json['is_hero'] == true,
+      isPopular4k: json['is_popular_4k'] == true,
+      isLiveMatch: json['is_live_match'] == true,
+      isVip: json['is_vip'] == true,
+      isFeatured: json['is_featured'] == true,
+      displayPriority: (json['display_priority'] as num?)?.toInt() ?? 100,
+      cast: parsedCast,
       rank: rank,
       progress: progress,
       remainingTime: remainingTime,

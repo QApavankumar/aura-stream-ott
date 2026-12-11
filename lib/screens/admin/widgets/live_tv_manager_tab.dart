@@ -72,6 +72,7 @@ class _LiveTvManagerTabState extends State<LiveTvManagerTab> {
         text: (existing?['current_viewers'] ?? 1200).toString());
     final colorCtrl = TextEditingController(
         text: (existing?['theme_color_hex'] ?? '#E50914').toString());
+    bool isActive = existing?['is_active'] != false;
     bool saving = false;
 
     await showDialog<void>(
@@ -164,6 +165,13 @@ class _LiveTvManagerTabState extends State<LiveTvManagerTab> {
                     bucketFolder: 'videos',
                     isVideo: true,
                   ),
+                  const SizedBox(height: 10),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Channel Active (Visible in Live TV)'),
+                    value: isActive,
+                    onChanged: (v) => setDialogState(() => isActive = v),
+                  ),
                 ],
               ),
             ),
@@ -193,6 +201,7 @@ class _LiveTvManagerTabState extends State<LiveTvManagerTab> {
                         'current_viewers':
                             int.tryParse(viewersCtrl.text.trim()) ?? 0,
                         'theme_color_hex': colorCtrl.text.trim(),
+                        'is_active': isActive,
                       });
                       if (ctx.mounted) Navigator.pop(ctx);
                       await _loadChannels();

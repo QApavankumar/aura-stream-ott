@@ -17,6 +17,7 @@ class CastMember {
       name: json['name'] as String? ?? 'Actor',
       character: json['character'] as String? ?? 'Role',
       avatarUrl: json['avatarUrl'] as String? ??
+          json['avatar_url'] as String? ??
           'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&q=80',
     );
   }
@@ -122,6 +123,9 @@ class Movie {
   final String synopsis;
   final String backdropUrl;
   final String posterUrl;
+  final String? tabletHeroUrl;
+  final String? mobileHeroUrl;
+  final String? trailerThumbnailUrl;
   final List<String> genres;
   final String rating;
   final String year;
@@ -134,6 +138,12 @@ class Movie {
   final String? badge;
   final String? videoUrl;
   final String? trailerUrl;
+  final bool isHero;
+  final bool isPopular4k;
+  final bool isLiveMatch;
+  final bool isVip;
+  final bool isFeatured;
+  final int displayPriority;
   final List<Season> seasons;
   final List<CastMember> cast;
 
@@ -148,6 +158,9 @@ class Movie {
     required this.year,
     required this.maturityRating,
     required this.duration,
+    this.tabletHeroUrl,
+    this.mobileHeroUrl,
+    this.trailerThumbnailUrl,
     this.rank,
     this.progress,
     this.episodeLabel,
@@ -155,24 +168,69 @@ class Movie {
     this.badge,
     this.videoUrl,
     this.trailerUrl,
+    this.isHero = false,
+    this.isPopular4k = false,
+    this.isLiveMatch = false,
+    this.isVip = false,
+    this.isFeatured = false,
+    this.displayPriority = 100,
     this.seasons = const [],
     this.cast = const [],
   });
+
+  /// Responsive hero artwork selector with strict fallback chain:
+  /// - Desktop (>= 1024): backdropUrl (16:9) -> posterUrl
+  /// - Tablet (768..1023): tabletHeroUrl -> backdropUrl -> posterUrl
+  /// - Mobile (< 768): mobileHeroUrl -> backdropUrl -> posterUrl
+  String heroArtworkForWidth(double width) {
+    final fallbackBanner =
+        backdropUrl.trim().isNotEmpty ? backdropUrl.trim() : posterUrl.trim();
+    if (width >= 1024) {
+      return fallbackBanner;
+    }
+    if (width >= 768) {
+      final t = tabletHeroUrl?.trim();
+      return (t != null && t.isNotEmpty) ? t : fallbackBanner;
+    }
+    final m = mobileHeroUrl?.trim();
+    return (m != null && m.isNotEmpty) ? m : fallbackBanner;
+  }
+
+  String get cardPosterUrl =>
+      posterUrl.trim().isNotEmpty ? posterUrl.trim() : backdropUrl.trim();
+
+  String get resolvedTrailerThumb {
+    final t = trailerThumbnailUrl?.trim();
+    if (t != null && t.isNotEmpty) return t;
+    return backdropUrl.trim().isNotEmpty ? backdropUrl.trim() : posterUrl.trim();
+  }
 
   factory Movie.fromJson(Map<String, dynamic> json) {
     return Movie(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       synopsis: json['synopsis'] as String? ?? '',
-      backdropUrl: json['backdropUrl'] as String? ?? '',
-      posterUrl: json['posterUrl'] as String? ?? '',
+      backdropUrl: json['backdropUrl'] as String? ??
+          json['backdrop_url'] as String? ??
+          '',
+      posterUrl:
+          json['posterUrl'] as String? ?? json['poster_url'] as String? ?? '',
+      tabletHeroUrl: json['tabletHeroUrl'] as String? ??
+          json['tablet_hero_url'] as String?,
+      mobileHeroUrl: json['mobileHeroUrl'] as String? ??
+          json['mobile_hero_url'] as String? ??
+          json['mobile_poster_url'] as String?,
+      trailerThumbnailUrl: json['trailerThumbnailUrl'] as String? ??
+          json['trailer_thumbnail_url'] as String?,
       genres: (json['genres'] as List<dynamic>?)
               ?.map((g) => g.toString())
               .toList() ??
           [],
-      rating: json['rating'] as String? ?? '8.0',
-      year: json['year'] as String? ?? '2026',
-      maturityRating: json['maturityRating'] as String? ?? '16+',
+      rating: json['rating']?.toString() ?? '8.0',
+      year: json['year']?.toString() ?? '2026',
+      maturityRating: json['maturityRating'] as String? ??
+          json['maturity_rating'] as String? ??
+          '16+',
       duration: json['duration'] as String? ?? '1h 45m',
       rank: json['rank'] as int?,
       progress: (json['progress'] as num?)?.toDouble(),
@@ -182,12 +240,21 @@ class Movie {
       videoUrl: json['videoUrl'] as String? ??
           json['video_url'] as String? ??
           json['stream_url'] as String?,
-      trailerUrl: json['trailerUrl'] as String? ?? json['trailer_url'] as String?,
+      trailerUrl:
+          json['trailerUrl'] as String? ?? json['trailer_url'] as String?,
+      isHero: json['isHero'] == true || json['is_hero'] == true,
+      isPopular4k: json['isPopular4k'] == true || json['is_popular_4k'] == true,
+      isLiveMatch: json['isLiveMatch'] == true || json['is_live_match'] == true,
+      isVip: json['isVip'] == true || json['is_vip'] == true,
+      isFeatured: json['isFeatured'] == true || json['is_featured'] == true,
+      displayPriority:
+          (json['display_priority'] as num?)?.toInt() ?? 100,
       seasons: (json['seasons'] as List<dynamic>?)
               ?.map((s) => Season.fromJson(s as Map<String, dynamic>))
               .toList() ??
           [],
-      cast: (json['cast'] as List<dynamic>?)
+      cast: (json['cast'] as List<dynamic>? ??
+                  json['cast_crew'] as List<dynamic>?)
               ?.map((c) => CastMember.fromJson(c as Map<String, dynamic>))
               .toList() ??
           [],

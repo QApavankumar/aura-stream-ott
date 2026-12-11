@@ -292,4 +292,35 @@ class SupabaseAdminService {
     if (_client == null) return;
     await _client!.from('live_programs').delete().eq('id', programId);
   }
+
+  // =========================================================================
+  // 7. PLATFORM SETTINGS (`app_settings`)
+  // =========================================================================
+
+  Future<Map<String, dynamic>> fetchHomepageSettings() async {
+    if (_client == null) return {};
+    try {
+      final row = await _client!
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'homepage_config')
+          .maybeSingle();
+      if (row != null && row['value'] is Map) {
+        return Map<String, dynamic>.from(row['value'] as Map);
+      }
+      return {};
+    } catch (e) {
+      debugPrint('fetchHomepageSettings error: $e');
+      return {};
+    }
+  }
+
+  Future<void> saveHomepageSettings(Map<String, dynamic> settings) async {
+    if (_client == null) return;
+    await _client!.from('app_settings').upsert({
+      'key': 'homepage_config',
+      'value': settings,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
 }

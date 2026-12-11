@@ -1,37 +1,279 @@
 import 'package:flutter/foundation.dart';
-import '../models/auth_state.dart';
 import '../core/constants/app_constants.dart';
+import '../models/auth_state.dart';
+import '../services/auth_api_service.dart';
 import '../services/supabase_auth_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   final SupabaseAuthService _authService = SupabaseAuthService();
+  final AuthApiService _apiService = AuthApiService();
 
   AuthStatus _status = AuthStatus.unauthenticated;
   AuthUser? _currentUser;
   String? _pendingIdentifier;
+  String? _pendingResetEmail;
+  String? _pendingResetToken;
   bool _isLoading = false;
   String? _errorMessage;
+  bool _sessionRestored = false;
 
   AuthStatus get status => _status;
   AuthUser? get currentUser => _currentUser;
   String? get pendingIdentifier => _pendingIdentifier;
+  String? get pendingResetEmail => _pendingResetEmail;
+  String? get pendingResetToken => _pendingResetToken;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isLiveBackend => _authService.isReady;
 
   AuthProvider() {
-    // Check if user is already logged in with Supabase
     if (_authService.isReady && _authService.currentUser != null) {
       final user = _authService.currentUser!;
       _currentUser = AuthUser(
         id: user.id,
         identifier: user.phone ?? user.email ?? 'Aura VIP User',
         isPhone: user.phone != null,
+        email: user.email,
       );
       _status = AuthStatus.authenticated;
     }
   }
+
+  /// Restores persisted Node.js JWT/Refresh session from `flutter_secure_storage` on startup.
+  Future<void> restoreSession() async {
+    if (_sessionRestored) return;
+    _sessionRestored = true;
+
+    try {
+      final refresh = await _apiService.getRefreshToken();
+      if (refresh == null || refresh.isEmpty) return;
+
+      final refreshedData = await _apiService.tryRefreshSession();
+      if (refreshedData != null && refreshedData['user'] is Map) {
+        _currentUser = AuthUser.fromApiJson(
+          Map<String, dynamic>.from(refreshedData['user'] as Map),
+        );
+        _status = AuthStatus.authenticated;
+        notifyListeners();
+        return;
+      }
+
+      // If refresh endpoint is offline temporarily, verify if cached session exists
+      final access = await _apiService.getAccessToken();
+      final cachedUser = await _apiService.getCachedUser();
+      if (access != null && cachedUser != null) {
+        // Note: if refresh failed specifically due to invalid/revoked token,
+        // AuthApiService.tryRefreshSession already cleared storage.
+        _currentUser = AuthUser.fromApiJson(cachedUser);
+        _status = AuthStatus.authenticated;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('[AuthProvider] restoreSession error: $e');
+    }
+  }
+
+  // =========================================================================
+  // NODE.JS AUTH BACKEND FLOWS (SIGNUP / EMAIL OTP / LOGIN / FORGOT PASSWORD)
+  // =========================================================================
+
+  Future<bool> signup({
+    required String fullName,
+    required String username,
+    required String email,
+    required String password,
+    required String confirmPassword,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _apiService.signup(
+        fullName: fullName,
+        username: username,
+        email: email,
+        password: password,
+        confirmPassword: confirmPassword,
+      );
+      _pendingIdentifier = email.trim().toLowerCase();
+      _status = AuthStatus.otpSent;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> verifySignupOtp({
+    required String email,
+    required String otp,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await _apiService.verifySignupOtp(email: email, otp: otp);
+      final data = res['data'] as Map<String, dynamic>?;
+      if (data?['user'] is Map) {
+        _currentUser = AuthUser.fromApiJson(
+          Map<String, dynamic>.from(data!['user'] as Map),
+        );
+      }
+      _pendingIdentifier = null;
+      _status = AuthStatus.authenticated;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> resendSignupOtp({required String email}) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _apiService.resendSignupOtp(email: email);
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Signs in using Email OR Username + Password against Node.js backend.
+  Future<bool> loginWithCredentials({
+    required String identifier,
+    required String password,
+  }) async {
+    if (identifier.trim().isEmpty || password.isEmpty) {
+      _errorMessage = 'Please enter your email or username and password.';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await _apiService.login(
+        identifier: identifier.trim(),
+        password: password,
+      );
+      final data = res['data'] as Map<String, dynamic>?;
+      if (data?['user'] is Map) {
+        _currentUser = AuthUser.fromApiJson(
+          Map<String, dynamic>.from(data!['user'] as Map),
+        );
+      }
+      _status = AuthStatus.authenticated;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> forgotPassword({required String email}) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _apiService.forgotPassword(email: email);
+      _pendingResetEmail = email.trim().toLowerCase();
+      _pendingResetToken = null;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> verifyResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final res = await _apiService.verifyResetOtp(email: email, otp: otp);
+      final data = res['data'] as Map<String, dynamic>?;
+      _pendingResetEmail = email.trim().toLowerCase();
+      _pendingResetToken = data?['resetToken']?.toString();
+      _isLoading = false;
+      notifyListeners();
+      return _pendingResetToken != null;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> resetPassword({
+    required String email,
+    String? resetToken,
+    String? otp,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _apiService.resetPassword(
+        email: email,
+        resetToken: resetToken ?? _pendingResetToken,
+        otp: otp,
+        newPassword: newPassword,
+        confirmPassword: confirmPassword,
+      );
+      _pendingResetEmail = null;
+      _pendingResetToken = null;
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  // =========================================================================
+  // LEGACY OTP / GUEST / SUPABASE ADMIN SIGN-IN (PRESERVED)
+  // =========================================================================
 
   // Step 1: Send OTP to Phone or Email
   Future<bool> sendOtp(String identifier, {bool isPhone = true}) async {
@@ -48,10 +290,10 @@ class AuthProvider extends ChangeNotifier {
 
     _pendingIdentifier = identifier.trim();
 
-    // If live Supabase backend is configured, send real OTP
     if (_authService.isReady) {
       try {
-        final success = await _authService.sendOtp(identifier: _pendingIdentifier!);
+        final success =
+            await _authService.sendOtp(identifier: _pendingIdentifier!);
         if (success) {
           _status = AuthStatus.otpSent;
           _isLoading = false;
@@ -59,8 +301,6 @@ class AuthProvider extends ChangeNotifier {
           return true;
         }
       } catch (e) {
-        // If Supabase Phone Auth provider is disabled (requires paid SMS gateway like Twilio),
-        // gracefully fall back to test verification mode so developers and evaluators aren't blocked!
         if (e.toString().contains('phone_provider_disabled') ||
             e.toString().contains('Unsupported phone provider')) {
           debugPrint(
@@ -80,7 +320,6 @@ class AuthProvider extends ChangeNotifier {
       }
     }
 
-    // Fallback: Simulated Mock Latency & Demo Mode
     await Future.delayed(const Duration(milliseconds: 600));
     _status = AuthStatus.otpSent;
     _isLoading = false;
@@ -94,7 +333,6 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
 
-    // If live Supabase backend is active and not using override demo OTP
     if (_authService.isReady && otp != AppConstants.demoOtp) {
       try {
         final response = await _authService.verifyOtp(
@@ -105,7 +343,10 @@ class AuthProvider extends ChangeNotifier {
           final user = response!.user!;
           _currentUser = AuthUser(
             id: user.id,
-            identifier: user.phone ?? user.email ?? _pendingIdentifier ?? '+1 (555) 019-2834',
+            identifier: user.phone ??
+                user.email ??
+                _pendingIdentifier ??
+                '+1 (555) 019-2834',
             isPhone: user.phone != null,
           );
           _status = AuthStatus.authenticated;
@@ -123,7 +364,6 @@ class AuthProvider extends ChangeNotifier {
 
     await Future.delayed(const Duration(milliseconds: 500));
 
-    // Support Demo OTP "888888" or 6-digit code for testing
     if (otp == AppConstants.demoOtp || otp.length == AppConstants.otpLength) {
       _currentUser = AuthUser(
         id: 'user_aura_vip_001',
@@ -136,7 +376,8 @@ class AuthProvider extends ChangeNotifier {
       return true;
     } else {
       _isLoading = false;
-      _errorMessage = 'Invalid verification code. Use demo code ${AppConstants.demoOtp}';
+      _errorMessage =
+          'Invalid verification code. Use demo code ${AppConstants.demoOtp}';
       notifyListeners();
       return false;
     }
@@ -173,6 +414,7 @@ class AuthProvider extends ChangeNotifier {
           id: response!.user!.id,
           identifier: response.user!.email ?? email.trim(),
           isPhone: false,
+          email: response.user!.email,
         );
         _status = AuthStatus.authenticated;
         _isLoading = false;
@@ -191,14 +433,31 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  // Logout
-  void logout() {
+  // Logout (revokes backend session + signs out Supabase cleanly)
+  Future<void> logout() async {
+    await _apiService.logout();
     if (_authService.isReady) {
-      _authService.signOut();
+      await _authService.signOut();
     }
     _status = AuthStatus.unauthenticated;
     _currentUser = null;
     _pendingIdentifier = null;
+    _pendingResetEmail = null;
+    _pendingResetToken = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> logoutAllSessions() async {
+    await _apiService.logoutAll();
+    if (_authService.isReady) {
+      await _authService.signOut();
+    }
+    _status = AuthStatus.unauthenticated;
+    _currentUser = null;
+    _pendingIdentifier = null;
+    _pendingResetEmail = null;
+    _pendingResetToken = null;
     _errorMessage = null;
     notifyListeners();
   }

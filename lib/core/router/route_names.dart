@@ -1,6 +1,11 @@
 class RouteNames {
   static const String splash = '/splash';
   static const String login = '/login';
+  static const String signup = '/signup';
+  static const String signupVerify = '/signup/verify';
+  static const String forgotPassword = '/forgot-password';
+  static const String resetPasswordOtp = '/forgot-password/verify';
+  static const String resetPassword = '/reset-password';
   static const String whoIsWatching = '/who-is-watching';
 
   // Bottom Dock Branches

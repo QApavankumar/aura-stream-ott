@@ -35,6 +35,7 @@ class LiveChannel {
   final String streamUrl;
   final String currentViewers;
   final Color themeColor;
+  final bool isActive;
   final List<LiveProgram> schedule;
 
   const LiveChannel({
@@ -46,6 +47,7 @@ class LiveChannel {
     required this.streamUrl,
     required this.currentViewers,
     required this.themeColor,
+    this.isActive = true,
     required this.schedule,
   });
 

@@ -20,6 +20,9 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
   String? _error;
   List<Map<String, dynamic>> _movies = [];
   String _query = '';
+  String _selectedGenre = 'All';
+  String _selectedYear = 'All';
+  String _selectedStatus = 'All';
 
   @override
   void initState() {
@@ -129,12 +132,20 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
         text: existing?['backdrop_url']?.toString() ?? '');
     final posterCtrl =
         TextEditingController(text: existing?['poster_url']?.toString() ?? '');
+    final tabletHeroCtrl = TextEditingController(
+        text: existing?['tablet_hero_url']?.toString() ?? '');
     final mobilePosterCtrl = TextEditingController(
-        text: existing?['mobile_poster_url']?.toString() ?? '');
+        text: (existing?['mobile_hero_url'] ?? existing?['mobile_poster_url'])
+                ?.toString() ??
+            '');
+    final trailerThumbCtrl = TextEditingController(
+        text: existing?['trailer_thumbnail_url']?.toString() ?? '');
     final videoCtrl =
         TextEditingController(text: existing?['video_url']?.toString() ?? '');
     final trailerCtrl =
         TextEditingController(text: existing?['trailer_url']?.toString() ?? '');
+    final priorityCtrl = TextEditingController(
+        text: (existing?['display_priority'] ?? 100).toString());
     final genresCtrl = TextEditingController(
       text: ((existing?['genres'] as List?) ?? const ['Action', 'Drama'])
           .join(', '),
@@ -154,6 +165,8 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
     bool isPopular4k = existing?['is_popular_4k'] == true;
     bool isLiveMatch = existing?['is_live_match'] == true;
     bool isVip = existing?['is_vip'] == true;
+    bool isFeatured = existing?['is_featured'] == true;
+    bool isPublished = existing?['is_published'] != false;
     bool isSaving = false;
 
     await showDialog<void>(
@@ -264,23 +277,44 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
 
                   MediaUploadField(
                     controller: backdropCtrl,
-                    label: 'Hero / Landscape Backdrop (16:9)',
+                    label: 'Desktop Hero / Landscape Backdrop (16:9)',
                     hintText: 'https://... or upload to media/banners',
                     bucketFolder: 'banners',
                   ),
                   const SizedBox(height: 12),
                   MediaUploadField(
                     controller: posterCtrl,
-                    label: 'Poster Image (2:3)',
+                    label: 'Movie Poster Image (2:3)',
                     hintText: 'https://... or upload to media/posters',
                     bucketFolder: 'posters',
                   ),
                   const SizedBox(height: 12),
                   MediaUploadField(
+                    controller: tabletHeroCtrl,
+                    label: 'Tablet Hero Artwork (optional)',
+                    hintText: 'https://... or upload to media/banners',
+                    bucketFolder: 'banners',
+                  ),
+                  const SizedBox(height: 12),
+                  MediaUploadField(
                     controller: mobilePosterCtrl,
-                    label: 'Mobile Hero Poster (optional)',
+                    label: 'Mobile Hero Artwork (optional)',
                     hintText: 'https://... or upload to media/posters',
                     bucketFolder: 'posters',
+                  ),
+                  const SizedBox(height: 12),
+                  MediaUploadField(
+                    controller: trailerThumbCtrl,
+                    label: 'Trailer Thumbnail (16:9 optional)',
+                    hintText: 'https://... or upload to media/banners',
+                    bucketFolder: 'banners',
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: priorityCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Homepage Display Priority (lower = first)'),
                   ),
                   const SizedBox(height: 12),
                   MediaUploadField(
@@ -334,6 +368,17 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                         selected: isVip,
                         onSelected: (v) => setDialogState(() => isVip = v),
                       ),
+                      FilterChip(
+                        label: const Text('Featured'),
+                        selected: isFeatured,
+                        onSelected: (v) => setDialogState(() => isFeatured = v),
+                      ),
+                      FilterChip(
+                        label: const Text('Published'),
+                        selected: isPublished,
+                        onSelected: (v) =>
+                            setDialogState(() => isPublished = v),
+                      ),
                     ],
                   ),
                 ],
@@ -370,7 +415,10 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                           'poster_url': posterCtrl.text.trim().isEmpty
                               ? backdropCtrl.text.trim()
                               : posterCtrl.text.trim(),
+                          'tablet_hero_url': tabletHeroCtrl.text.trim(),
                           'mobile_poster_url': mobilePosterCtrl.text.trim(),
+                          'mobile_hero_url': mobilePosterCtrl.text.trim(),
+                          'trailer_thumbnail_url': trailerThumbCtrl.text.trim(),
                           'video_url': videoCtrl.text.trim(),
                           'trailer_url': trailerCtrl.text.trim(),
                           'genres': genres,
@@ -380,10 +428,14 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                           'maturity_rating': maturityCtrl.text.trim(),
                           'duration': durationCtrl.text.trim(),
                           'badge': badgeCtrl.text.trim(),
+                          'display_priority':
+                              int.tryParse(priorityCtrl.text.trim()) ?? 100,
                           'is_hero': isHero,
                           'is_popular_4k': isPopular4k,
                           'is_live_match': isLiveMatch,
                           'is_vip': isVip,
+                          'is_featured': isFeatured,
+                          'is_published': isPublished,
                         });
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadMovies();
@@ -409,11 +461,38 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
 
   @override
   Widget build(BuildContext context) {
+    final allGenres = <String>{'All'};
+    final allYears = <String>{'All'};
+    for (final m in _movies) {
+      if (m['genres'] is List) {
+        for (final g in (m['genres'] as List)) {
+          allGenres.add(g.toString());
+        }
+      }
+      if (m['year'] != null) allYears.add(m['year'].toString());
+    }
+
     final filtered = _movies.where((m) {
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
-      return (m['title'] ?? '').toString().toLowerCase().contains(q) ||
-          (m['id'] ?? '').toString().toLowerCase().contains(q);
+      if (_query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        final match = (m['title'] ?? '').toString().toLowerCase().contains(q) ||
+            (m['id'] ?? '').toString().toLowerCase().contains(q);
+        if (!match) return false;
+      }
+      if (_selectedGenre != 'All') {
+        final genres = ((m['genres'] as List?) ?? [])
+            .map((e) => e.toString().toLowerCase());
+        if (!genres.contains(_selectedGenre.toLowerCase())) return false;
+      }
+      if (_selectedYear != 'All' && m['year']?.toString() != _selectedYear) {
+        return false;
+      }
+      if (_selectedStatus == 'Hero' && m['is_hero'] != true) return false;
+      if (_selectedStatus == '4K' && m['is_popular_4k'] != true) return false;
+      if (_selectedStatus == 'Live' && m['is_live_match'] != true) return false;
+      if (_selectedStatus == 'VIP' && m['is_vip'] != true) return false;
+      if (_selectedStatus == 'Featured' && m['is_featured'] != true) return false;
+      return true;
     }).toList();
 
     return Padding(
@@ -476,7 +555,69 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 12),
+
+          // Genre, Year & Status Filters
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              SizedBox(
+                width: 170,
+                child: DropdownButtonFormField<String>(
+                  initialValue: allGenres.contains(_selectedGenre)
+                      ? _selectedGenre
+                      : 'All',
+                  dropdownColor: AppColors.cardSurface,
+                  decoration: const InputDecoration(
+                    labelText: 'Genre',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  items: allGenres
+                      .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                      .toList(),
+                  onChanged: (v) =>
+                      setState(() => _selectedGenre = v ?? 'All'),
+                ),
+              ),
+              SizedBox(
+                width: 120,
+                child: DropdownButtonFormField<String>(
+                  initialValue:
+                      allYears.contains(_selectedYear) ? _selectedYear : 'All',
+                  dropdownColor: AppColors.cardSurface,
+                  decoration: const InputDecoration(
+                    labelText: 'Year',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  items: allYears
+                      .map((y) => DropdownMenuItem(value: y, child: Text(y)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedYear = v ?? 'All'),
+                ),
+              ),
+              SizedBox(
+                width: 140,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedStatus,
+                  dropdownColor: AppColors.cardSurface,
+                  decoration: const InputDecoration(
+                    labelText: 'Status',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  items: const ['All', 'Hero', '4K', 'Live', 'VIP', 'Featured']
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                      .toList(),
+                  onChanged: (v) =>
+                      setState(() => _selectedStatus = v ?? 'All'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
 
           Expanded(
             child: _isLoading

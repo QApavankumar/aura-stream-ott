@@ -6,6 +6,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/router/route_names.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
+import '../../services/auth_api_service.dart';
 import '../../widgets/common/frosted_glass.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import '../../widgets/dialogs/kids_pin_dialog.dart';
@@ -709,6 +710,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 12),
 
                   AuraGlowButton(
+                    label: 'Edit Account Profile',
+                    icon: Icons.manage_accounts_rounded,
+                    isSecondary: true,
+                    onPressed: () => _showEditAccountDialog(context),
+                  ),
+                  const SizedBox(height: 12),
+                  AuraGlowButton(
+                    label: 'Change Password',
+                    icon: Icons.lock_reset_rounded,
+                    isSecondary: true,
+                    onPressed: () => _showChangePasswordDialog(context),
+                  ),
+                  const SizedBox(height: 12),
+                  AuraGlowButton(
                     label: 'Switch Profile ("Who\'s Watching?")',
                     icon: Icons.switch_account_rounded,
                     isSecondary: true,
@@ -723,20 +738,195 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(
+                    label: 'Sign Out All Devices',
+                    icon: Icons.devices_other_rounded,
+                    isSecondary: true,
+                    onPressed: () async {
+                      await authProvider.logoutAllSessions();
+                      profileProvider.clearActiveProfile();
+                      if (context.mounted) context.go(RouteNames.login);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  AuraGlowButton(
                     label: 'Sign Out of Aura Stream',
                     icon: Icons.logout_rounded,
                     isSecondary: true,
                     glowColor: AppColors.error,
-                    onPressed: () {
-                      authProvider.logout();
+                    onPressed: () async {
+                      await authProvider.logout();
                       profileProvider.clearActiveProfile();
-                      context.go(RouteNames.login);
+                      if (context.mounted) context.go(RouteNames.login);
                     },
                   ),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditAccountDialog(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final user = auth.currentUser;
+    final nameCtrl = TextEditingController(text: user?.fullName ?? '');
+    final usernameCtrl = TextEditingController(text: user?.username ?? '');
+    String? err;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceDark,
+          title: Text('Edit Account Profile', style: AppTypography.titleLarge),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full Name'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: usernameCtrl,
+                decoration: const InputDecoration(labelText: 'Username'),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 10),
+                Text(err!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.noirWhite,
+                foregroundColor: AppColors.background,
+              ),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await AuthApiService().updateProfile(
+                          fullName: nameCtrl.text.trim(),
+                          username: usernameCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Profile updated successfully.'),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          err = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving...' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showChangePasswordDialog(BuildContext context) async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    String? err;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceDark,
+          title: Text('Change Password', style: AppTypography.titleLarge),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: currentCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Current Password'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: newCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'New Password'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: confirmCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Confirm New Password'),
+              ),
+              if (err != null) ...[
+                const SizedBox(height: 10),
+                Text(err!, style: const TextStyle(color: AppColors.error, fontSize: 12)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.noirWhite,
+                foregroundColor: AppColors.background,
+              ),
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        saving = true;
+                        err = null;
+                      });
+                      try {
+                        await AuthApiService().changePassword(
+                          currentPassword: currentCtrl.text,
+                          newPassword: newCtrl.text,
+                          confirmPassword: confirmCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Password changed successfully.'),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          saving = false;
+                          err = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Updating...' : 'Update'),
+            ),
+          ],
         ),
       ),
     );
