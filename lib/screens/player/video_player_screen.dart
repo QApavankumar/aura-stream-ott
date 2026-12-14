@@ -22,12 +22,16 @@ class PlayerPlaylistEntry {
   final String subtitle;
   final String videoUrl;
   final String? thumbnailUrl;
+  final int? seasonNumber;
+  final int? episodeNumber;
 
   const PlayerPlaylistEntry({
     required this.title,
     required this.subtitle,
     required this.videoUrl,
     this.thumbnailUrl,
+    this.seasonNumber,
+    this.episodeNumber,
   });
 }
 
@@ -102,6 +106,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Timer? _progressSyncTimer;
   List<AudioTrack> _nativeAudioTracks = [];
   List<SubtitleTrack> _nativeSubtitleTracks = [];
+  List<VideoTrack> _nativeVideoTracks = [];
 
   // UI Control State
   bool _showControls = true;
@@ -132,6 +137,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // Controls Fade Animation Controller
   late final AnimationController _controlsFadeController;
   late final Animation<double> _controlsFadeAnimation;
+
+  PlayerPlaylistEntry? get _activeEntry => widget.playlist.isNotEmpty
+      ? widget.playlist[_currentPlaylistIndex]
+      : null;
+
+  bool get _showSkipIntro =>
+      _errorMessage == null &&
+      !_isAutoplayRestricted &&
+      !_isDrawerOpen &&
+      _duration >= const Duration(seconds: 120) &&
+      _position >= const Duration(seconds: 5) &&
+      _position <= const Duration(seconds: 80);
 
   String get _activeVideoUrl => widget.playlist.isNotEmpty
       ? widget.playlist[_currentPlaylistIndex].videoUrl
@@ -184,12 +201,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       final profile = context.read<ProfileProvider>().activeProfile;
       final id = widget.movieId;
       if (profile == null || id == null || id.isEmpty) return;
-      final saved = await SupabaseMediaService().fetchWatchProgress(
+      final state = await SupabaseMediaService().fetchWatchState(
         profileId: profile.id,
         movieId: id,
       );
-      if (saved != null && saved > 0.02 && saved < 0.95) {
-        _savedResumeFraction = saved;
+      if (state == null) return;
+
+      final activeEntry = _activeEntry;
+      final matchesEpisode = activeEntry == null ||
+          activeEntry.seasonNumber == null ||
+          state.seasonNumber == null ||
+          (activeEntry.seasonNumber == state.seasonNumber &&
+              activeEntry.episodeNumber == state.episodeNumber);
+
+      if (matchesEpisode &&
+          state.progress > 0.02 &&
+          state.progress < 0.95) {
+        _savedResumeFraction = state.progress;
+        if (!_didResumeFromHistory && _duration.inSeconds > 10 && mounted) {
+          _didResumeFromHistory = true;
+          final targetMs = (_duration.inMilliseconds * state.progress).round();
+          _player.seek(Duration(milliseconds: targetMs));
+        }
       }
     } catch (_) {}
   }
@@ -272,6 +305,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             .where((t) => t.id != 'auto' && t.id != 'no')
             .toList();
         _nativeSubtitleTracks = tracks.subtitle
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+        _nativeVideoTracks = tracks.video
             .where((t) => t.id != 'auto' && t.id != 'no')
             .toList();
       }),
@@ -553,14 +589,66 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (profile != null) {
         final id = widget.movieId ??
             widget.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_');
+        final activeEntry = _activeEntry;
         SupabaseMediaService().saveWatchProgress(
           profileId: profile.id,
           movieId: id,
           progress: progress,
           remainingTime: remainingStr,
+          seasonNumber: activeEntry?.seasonNumber,
+          episodeNumber: activeEntry?.episodeNumber,
         );
       }
     } catch (_) {}
+  }
+
+  void _applyVideoQuality(QualityOption quality) {
+    if (quality.id == 'auto') {
+      _player.setVideoTrack(VideoTrack.auto());
+    } else if (_nativeVideoTracks.isNotEmpty) {
+      final targetHeight = switch (quality.id) {
+        '4k' => 2160,
+        '1080p' => 1080,
+        '720p' => 720,
+        '480p' => 480,
+        _ => 1080,
+      };
+      VideoTrack? bestMatch;
+      var smallestDiff = 1 << 30;
+      for (final track in _nativeVideoTracks) {
+        final h = track.h;
+        if (h == null || h <= 0) continue;
+        final diff = (h - targetHeight).abs();
+        if (diff < smallestDiff) {
+          smallestDiff = diff;
+          bestMatch = track;
+        }
+      }
+      if (bestMatch != null) {
+        _player.setVideoTrack(bestMatch);
+      } else {
+        _player.setVideoTrack(VideoTrack.auto());
+      }
+    }
+
+    setState(() {
+      _selectedQuality = quality;
+      _subtitleToastMessage = 'Quality: ${quality.label}';
+      _showSubtitleToast = true;
+    });
+
+    _subtitleToastTimer?.cancel();
+    _subtitleToastTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) {
+        setState(() {
+          _showSubtitleToast = false;
+        });
+      }
+    });
+  }
+
+  void _handleSkipIntro() {
+    _handleSeek(const Duration(seconds: 85));
   }
 
   @override
@@ -582,9 +670,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): _handlePlayPause,
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): _handleRewind10,
+        const SingleActivator(LogicalKeyboardKey.arrowRight): _handleForward10,
+        const SingleActivator(LogicalKeyboardKey.keyM): _handleToggleMute,
+        const SingleActivator(LogicalKeyboardKey.keyF):
+            _handleToggleFullscreen,
+        const SingleActivator(LogicalKeyboardKey.keyC): _handleToggleSubtitles,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
         fit: StackFit.expand,
         children: [
           // 1. Raw Video View
@@ -730,6 +830,39 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             ),
 
+          // 6b. Timed Skip Intro Pill Button
+          if (_showSkipIntro)
+            Positioned(
+              right: 24,
+              bottom: _showControls ? 124 : 36,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.78),
+                  foregroundColor: Colors.white,
+                  side: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 1.0,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                onPressed: _handleSkipIntro,
+                icon: const Icon(Icons.skip_next_rounded, size: 20),
+                label: const Text(
+                  'Skip Intro',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+              ),
+            ),
+
           // 7. Audio & Subtitles Slide-over Frosted Glass Drawer
           if (_isDrawerOpen)
             AudioSubtitleDrawer(
@@ -754,9 +887,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 _applySubtitleSelection(sub);
               },
               onQualitySelected: (quality) {
-                setState(() {
-                  _selectedQuality = quality;
-                });
+                _applyVideoQuality(quality);
               },
               onClose: () {
                 setState(() {
@@ -766,6 +897,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               },
             ),
         ],
+      ),
+        ),
       ),
     );
   }

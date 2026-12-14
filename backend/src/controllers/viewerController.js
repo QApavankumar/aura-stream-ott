@@ -223,7 +223,7 @@ async function getWatchHistory(req, res, next) {
     }
 
     const rows = await query(
-      `SELECT h.progress, h.remaining_time, h.updated_at, m.*
+      `SELECT h.progress, h.remaining_time, h.season_number, h.episode_number, h.updated_at, m.*
        FROM public.watch_history h
        JOIN public.movies m ON m.id = h.movie_id
        WHERE h.app_user_id = $1 AND h.profile_id = $2
@@ -246,6 +246,10 @@ async function upsertWatchHistory(req, res, next) {
     const movieId = String(req.body?.movieId || '').trim();
     const progress = Math.max(0, Math.min(1, Number(req.body?.progress || 0)));
     const remainingTime = String(req.body?.remainingTime || '');
+    const seasonNumber =
+      req.body?.seasonNumber != null ? parseInt(req.body.seasonNumber, 10) : null;
+    const episodeNumber =
+      req.body?.episodeNumber != null ? parseInt(req.body.episodeNumber, 10) : null;
 
     if (!profileId || !movieId) {
       return res.status(400).json({
@@ -255,14 +259,17 @@ async function upsertWatchHistory(req, res, next) {
     }
 
     await query(
-      `INSERT INTO public.watch_history (app_user_id, profile_id, movie_id, progress, remaining_time, updated_at)
-       VALUES ($1, $2, $3, $4, $5, NOW())
+      `INSERT INTO public.watch_history
+       (app_user_id, profile_id, movie_id, progress, remaining_time, season_number, episode_number, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
        ON CONFLICT (profile_id, movie_id)
        DO UPDATE SET progress = EXCLUDED.progress,
                      remaining_time = EXCLUDED.remaining_time,
+                     season_number = COALESCE(EXCLUDED.season_number, public.watch_history.season_number),
+                     episode_number = COALESCE(EXCLUDED.episode_number, public.watch_history.episode_number),
                      app_user_id = EXCLUDED.app_user_id,
                      updated_at = NOW()`,
-      [req.user.id, profileId, movieId, progress, remainingTime]
+      [req.user.id, profileId, movieId, progress, remainingTime, seasonNumber, episodeNumber]
     );
 
     return res.status(200).json({ success: true });

@@ -13,7 +13,9 @@ ALTER TABLE public.watchlist
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE;
 
 ALTER TABLE public.watch_history
-    ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE;
+    ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
+    ADD COLUMN IF NOT EXISTS season_number INTEGER DEFAULT NULL,
+    ADD COLUMN IF NOT EXISTS episode_number INTEGER DEFAULT NULL;
 
 ALTER TABLE public.subscriptions
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE;

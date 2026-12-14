@@ -248,7 +248,10 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   }
 
   List<({String title, List<Movie> items, bool isLandscape})> _buildCarousels() {
-    final movies = _applyActiveFilters(_allMovies);
+    final showLiveRail = _homepageConfig['show_live_tv_rail'] != false;
+    final movies = _applyActiveFilters(_allMovies)
+        .where((m) => showLiveRail || !m.isLiveMatch)
+        .toList();
     final showTrending = _homepageConfig['show_trending_rail'] != false;
     final trending = movies
         .where((m) => m.isHero || m.isFeatured || m.isPopular4k)
@@ -529,6 +532,39 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (_homepageConfig['maintenance_mode'] == true)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceDark,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: AppColors.kidsModeAmber.withValues(alpha: 0.6),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.engineering_rounded,
+                                color: AppColors.kidsModeAmber,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  'Scheduled Platform Maintenance: Catalog updates are in progress.',
+                                  style: AppTypography.bodySmall.copyWith(
+                                    color: AppColors.noirWhite,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 16),
                     ...carousels.map(
                       (section) => MediaCarouselSection(

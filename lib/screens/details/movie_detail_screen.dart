@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
@@ -161,6 +162,56 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (widget.onPlayPressed != null) {
       widget.onPlayPressed!(target);
     } else {
+      if (target.id == _resolvedMovie?.id && _seasons.isNotEmpty) {
+        final allEntries = <PlayerPlaylistEntry>[];
+        for (final s in _seasons) {
+          for (final ep in s.episodes) {
+            final url = (ep.videoUrl ?? '').trim();
+            if (url.isEmpty) continue;
+            allEntries.add(PlayerPlaylistEntry(
+              title: '${target.title} • ${ep.title}',
+              subtitle:
+                  'S${s.seasonNumber} : E${ep.episodeNumber} • ${ep.duration}',
+              videoUrl: url,
+              thumbnailUrl: ep.thumbnailUrl.isNotEmpty
+                  ? ep.thumbnailUrl
+                  : target.backdropUrl,
+              seasonNumber: s.seasonNumber,
+              episodeNumber: ep.episodeNumber,
+            ));
+          }
+        }
+        if (allEntries.isNotEmpty) {
+          var startIndex = 0;
+          final profile = context.read<ProfileProvider>().activeProfile;
+          if (profile != null) {
+            final state = await SupabaseMediaService().fetchWatchState(
+              profileId: profile.id,
+              movieId: target.id,
+            );
+            if (!mounted) return;
+            if (state != null &&
+                state.seasonNumber != null &&
+                state.episodeNumber != null) {
+              final idx = allEntries.indexWhere((e) =>
+                  e.seasonNumber == state.seasonNumber &&
+                  e.episodeNumber == state.episodeNumber);
+              if (idx >= 0) startIndex = idx;
+            }
+          }
+          try {
+            context.push(
+              RouteNames.player,
+              extra: PlayerLaunchArgs(
+                movieId: target.id,
+                playlist: allEntries,
+                initialIndex: startIndex,
+              ),
+            );
+            return;
+          } catch (_) {}
+        }
+      }
       try {
         context.push(RouteNames.player, extra: target);
       } catch (_) {
@@ -356,6 +407,22 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
+  Future<void> _shareMovie(Movie media) async {
+    final origin = Uri.base.hasAuthority ? Uri.base.origin : '';
+    final link = origin.isNotEmpty
+        ? '$origin/#/movie/${media.id}'
+        : '/movie/${media.id}';
+    await Clipboard.setData(ClipboardData(text: link));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.surfaceDark,
+        content: Text('Share link copied: $link'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -417,15 +484,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             child: _FloatingCircleButton(
               icon: Icons.share_outlined,
               size: 20,
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    backgroundColor: AppColors.surfaceDark,
-                    content: Text('Aura Stream share link copied!'),
-                    duration: Duration(seconds: 1),
-                  ),
-                );
-              },
+              onPressed: () => _shareMovie(media),
             ),
           ),
         ],
@@ -1028,18 +1087,27 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             }
           }
 
-          final entries = season.episodes
-              .where((e) => (e.videoUrl ?? '').trim().isNotEmpty)
-              .map((e) => PlayerPlaylistEntry(
-                    title: '${parent.title} • ${e.title}',
-                    subtitle:
-                        'S${season.seasonNumber} : E${e.episodeNumber} • ${e.duration}',
-                    videoUrl: e.videoUrl!.trim(),
-                    thumbnailUrl: e.thumbnailUrl.isNotEmpty
-                        ? e.thumbnailUrl
-                        : parent.backdropUrl,
-                  ))
-              .toList();
+          final entries = <PlayerPlaylistEntry>[];
+          var matchedEntryIndex = 0;
+          for (final e in season.episodes) {
+            final url = (e.videoUrl ?? '').trim();
+            if (url.isEmpty) continue;
+            if (e.episodeNumber == episode.episodeNumber &&
+                e.title == episode.title) {
+              matchedEntryIndex = entries.length;
+            }
+            entries.add(PlayerPlaylistEntry(
+              title: '${parent.title} • ${e.title}',
+              subtitle:
+                  'S${season.seasonNumber} : E${e.episodeNumber} • ${e.duration}',
+              videoUrl: url,
+              thumbnailUrl: e.thumbnailUrl.isNotEmpty
+                  ? e.thumbnailUrl
+                  : parent.backdropUrl,
+              seasonNumber: season.seasonNumber,
+              episodeNumber: e.episodeNumber,
+            ));
+          }
 
           if (entries.isNotEmpty) {
             context.push(
@@ -1047,7 +1115,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
               extra: PlayerLaunchArgs(
                 movieId: parent.id,
                 playlist: entries,
-                initialIndex: index.clamp(0, entries.length - 1),
+                initialIndex: matchedEntryIndex,
               ),
             );
             return;

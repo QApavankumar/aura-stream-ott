@@ -312,7 +312,7 @@ class SupabaseMediaService {
   }) async {
     try {
       if (await _useNodeApi) {
-        return _apiService.toggleViewerWatchlist(profileId, movieId);
+        return await _apiService.toggleViewerWatchlist(profileId, movieId);
       }
       if (!isReady) return false;
       final userId = _client!.auth.currentUser?.id;
@@ -348,6 +348,8 @@ class SupabaseMediaService {
     required String movieId,
     required double progress,
     required String remainingTime,
+    int? seasonNumber,
+    int? episodeNumber,
   }) async {
     try {
       if (await _useNodeApi) {
@@ -356,6 +358,8 @@ class SupabaseMediaService {
           movieId: movieId,
           progress: progress,
           remainingTime: remainingTime,
+          seasonNumber: seasonNumber,
+          episodeNumber: episodeNumber,
         );
         return;
       }
@@ -367,6 +371,8 @@ class SupabaseMediaService {
         'movie_id': movieId,
         'progress': progress,
         'remaining_time': remainingTime,
+        if (seasonNumber != null) 'season_number': seasonNumber,
+        if (episodeNumber != null) 'episode_number': episodeNumber,
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'profile_id,movie_id');
     } catch (e) {
@@ -472,24 +478,44 @@ class SupabaseMediaService {
     required String profileId,
     required String movieId,
   }) async {
+    final state =
+        await fetchWatchState(profileId: profileId, movieId: movieId);
+    return state?.progress;
+  }
+
+  /// Fetch full saved playback state (`progress`, `seasonNumber`, `episodeNumber`).
+  Future<({double progress, int? seasonNumber, int? episodeNumber})?>
+      fetchWatchState({
+    required String profileId,
+    required String movieId,
+  }) async {
     try {
       if (await _useNodeApi) {
         final history = await _apiService.getViewerWatchHistory(profileId);
         final match = history.where((h) => h['id']?.toString() == movieId);
         if (match.isNotEmpty) {
-          return (match.first['progress'] as num?)?.toDouble();
+          final row = match.first;
+          return (
+            progress: (row['progress'] as num?)?.toDouble() ?? 0.0,
+            seasonNumber: (row['season_number'] as num?)?.toInt(),
+            episodeNumber: (row['episode_number'] as num?)?.toInt(),
+          );
         }
         return null;
       }
       if (!isReady) return null;
       final row = await _client!
           .from('watch_history')
-          .select('progress')
+          .select('progress, season_number, episode_number')
           .eq('profile_id', profileId)
           .eq('movie_id', movieId)
           .maybeSingle();
       if (row == null) return null;
-      return (row['progress'] as num?)?.toDouble();
+      return (
+        progress: (row['progress'] as num?)?.toDouble() ?? 0.0,
+        seasonNumber: (row['season_number'] as num?)?.toInt(),
+        episodeNumber: (row['episode_number'] as num?)?.toInt(),
+      );
     } catch (_) {
       return null;
     }

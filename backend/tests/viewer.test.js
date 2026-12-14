@@ -171,6 +171,46 @@ function createViewerMockPool() {
       return { rows: [row], rowCount: 1 };
     }
 
+    if (q.includes('FROM public.watch_history h JOIN public.movies m')) {
+      const rows = store.watch_history
+        .filter((h) => h.app_user_id === params[0] && h.profile_id === params[1])
+        .map((h) => {
+          const movie = store.movies.find((m) => m.id === h.movie_id) || {
+            id: h.movie_id,
+            title: 'Series',
+          };
+          return {
+            ...movie,
+            progress: h.progress,
+            remaining_time: h.remaining_time,
+            season_number: h.season_number,
+            episode_number: h.episode_number,
+            updated_at: h.updated_at,
+          };
+        });
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('INSERT INTO public.watch_history')) {
+      const idx = store.watch_history.findIndex(
+        (h) => h.profile_id === params[1] && h.movie_id === params[2]
+      );
+      const prev = idx >= 0 ? store.watch_history[idx] : null;
+      const row = {
+        app_user_id: params[0],
+        profile_id: params[1],
+        movie_id: params[2],
+        progress: params[3],
+        remaining_time: params[4],
+        season_number: params[5] != null ? params[5] : prev ? prev.season_number : null,
+        episode_number: params[6] != null ? params[6] : prev ? prev.episode_number : null,
+        updated_at: new Date(),
+      };
+      if (idx >= 0) store.watch_history[idx] = row;
+      else store.watch_history.push(row);
+      return { rows: [], rowCount: 1 };
+    }
+
     throw new Error(`Unhandled SQL in viewer test mock: ${q}`);
   }
 
@@ -247,5 +287,34 @@ describe('Aura Stream Viewer Sync APIs (/api/viewer)', () => {
       .send({ plan: 'vip_annual' });
     assert.equal(subVip.status, 200);
     assert.equal(subVip.body.data.subscription.isVip, true);
+  });
+
+  it('persists and returns per-episode watch history resume state (seasonNumber & episodeNumber)', async () => {
+    const profileRes = await request(app)
+      .get('/api/viewer/profiles')
+      .set('Authorization', `Bearer ${token}`);
+    const profileId = profileRes.body.data.profiles[0].id;
+
+    const saveRes = await request(app)
+      .put('/api/viewer/watch-history')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        profileId,
+        movieId: 'mov_1',
+        progress: 0.42,
+        remainingTime: '22m remaining',
+        seasonNumber: 2,
+        episodeNumber: 5,
+      });
+    assert.equal(saveRes.status, 200);
+
+    const historyRes = await request(app)
+      .get(`/api/viewer/watch-history?profileId=${profileId}`)
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(historyRes.status, 200);
+    assert.equal(historyRes.body.data.items.length, 1);
+    assert.equal(historyRes.body.data.items[0].progress, 0.42);
+    assert.equal(historyRes.body.data.items[0].season_number, 2);
+    assert.equal(historyRes.body.data.items[0].episode_number, 5);
   });
 });

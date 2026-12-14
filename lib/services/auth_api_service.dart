@@ -226,6 +226,8 @@ class AuthApiService {
     required String movieId,
     required double progress,
     required String remainingTime,
+    int? seasonNumber,
+    int? episodeNumber,
   }) async {
     await _request(
       'PUT',
@@ -236,6 +238,8 @@ class AuthApiService {
         'movieId': movieId,
         'progress': progress,
         'remainingTime': remainingTime,
+        if (seasonNumber != null) 'seasonNumber': seasonNumber,
+        if (episodeNumber != null) 'episodeNumber': episodeNumber,
       },
     );
   }
