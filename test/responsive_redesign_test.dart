@@ -5,6 +5,7 @@ import 'package:aura_stream/core/responsive/responsive_layout.dart';
 import 'package:aura_stream/models/media_item.dart';
 import 'package:aura_stream/providers/auth_provider.dart';
 import 'package:aura_stream/providers/profile_provider.dart';
+import 'package:aura_stream/screens/details/movie_detail_screen.dart';
 import 'package:aura_stream/widgets/common/responsive_hero_artwork.dart';
 import 'package:aura_stream/widgets/feed/media_carousel_section.dart';
 import 'package:aura_stream/widgets/feed/noir_media_card.dart';
@@ -143,6 +144,32 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Trending Now'), findsOneWidget);
         expect(find.text('Chrono Horizon: Void Odyssey'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final w in const [320.0, 768.0, 1366.0]) {
+      testWidgets('Renders MovieDetailScreen cleanly at ${w.toInt()}px',
+          (tester) async {
+        tester.view.physicalSize = Size(w, 840);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider(create: (_) => AuthProvider()),
+              ChangeNotifierProvider(create: (_) => ProfileProvider()),
+            ],
+            child: const MaterialApp(
+              home: MovieDetailScreen(item: renderMovie),
+            ),
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.text('Chrono Horizon: Void Odyssey'), findsOneWidget);
+        expect(find.text('Play Now'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }

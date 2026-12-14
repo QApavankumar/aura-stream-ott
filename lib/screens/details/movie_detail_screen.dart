@@ -2,27 +2,23 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../core/responsive/responsive_layout.dart';
+import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
-import '../../core/router/route_names.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
-import '../../widgets/common/frosted_glass.dart';
-import '../../widgets/feed/frosted_glass_card.dart';
+import '../../widgets/common/noir_states.dart';
+import '../../widgets/common/responsive_hero_artwork.dart';
+import '../../widgets/feed/media_carousel_section.dart';
 
-/// The Next-Gen Movie & Series Detail Screen for Aura Stream.
-///
-/// Features:
-/// - Hero Backdrop with atmospheric cyber vignette gradient
-/// - Sound & Vision Tech Badges (4K Ultra HD, Dolby Vision, Dolby Atmos 7.1.4, IMAX)
-/// - Primary "Watch Now" action with glowing cyan gradient & "Watch Trailer"
-/// - Interactive Watchlist, Offline Download, and Share buttons
-/// - Expandable Synopsis with Genre tag pills
-/// - Cast & Crew avatar rail with cyan neon glow
-/// - Season selector dropdown & vertical episode cards
-/// - "More Like This" recommended content carousel
+/// Minimal Cinema Noir Movie & Series Detail Screen for Aura Stream.
+/// - Top-weighted hero artwork (`Alignment(0, -0.78)`) so actor faces & heads are never cropped.
+/// - Side-by-side Poster + Metadata + Compact CTAs on Tablet/Desktop (>= 768 px).
+/// - Touch-friendly full-width stack on Mobile (< 768 px).
+/// - Integrated Watchlist, Trailer preview, Season/Episode selector, and MediaCarouselSection recommendations.
 class MovieDetailScreen extends StatefulWidget {
   final Movie? item;
   final String? movieId;
@@ -40,11 +36,12 @@ class MovieDetailScreen extends StatefulWidget {
 }
 
 class _MovieDetailScreenState extends State<MovieDetailScreen> {
+  final ScrollController _scrollCtrl = ScrollController();
+
   Movie? _resolvedMovie;
   bool _isLoading = false;
   int _selectedSeasonIndex = 0;
   bool _isInWatchlist = false;
-  bool _isDownloaded = false;
   List<Movie> _moreLikeThis = [];
   List<Season> _cloudSeasons = [];
 
@@ -61,12 +58,22 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadCloudSeasons() async {
     final movie = _resolvedMovie;
     if (movie == null) return;
-    final seasons = await SupabaseMediaService().fetchSeasonsWithEpisodes(movie.id);
-    if (mounted && seasons.isNotEmpty) {
-      setState(() => _cloudSeasons = seasons);
+    final seasons =
+        await SupabaseMediaService().fetchSeasonsWithEpisodes(movie.id);
+    if (mounted) {
+      setState(() {
+        _cloudSeasons = seasons;
+        _selectedSeasonIndex = 0;
+      });
     }
   }
 
@@ -89,12 +96,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
   Future<void> _loadRecommendations() async {
     try {
-      final movies = await SupabaseMediaService().fetchMovies();
+      final movies = await SupabaseMediaService().fetchMovies(limit: 24);
       if (!mounted) return;
       setState(() {
         _moreLikeThis = movies
             .where((m) => m.id != _resolvedMovie?.id)
-            .take(6)
+            .take(12)
             .toList();
       });
     } catch (_) {}
@@ -113,6 +120,24 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       _checkCloudWatchlist();
       _loadCloudSeasons();
     }
+  }
+
+  void _selectRelatedMovie(Movie movie) {
+    setState(() {
+      _resolvedMovie = movie;
+      _cloudSeasons = [];
+      _isInWatchlist = false;
+    });
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    _loadRecommendations();
+    _checkCloudWatchlist();
+    _loadCloudSeasons();
   }
 
   void _playMovie([Movie? movie]) {
@@ -136,50 +161,33 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   List<Season> get _seasons {
-    if (_cloudSeasons.isNotEmpty) {
-      return _cloudSeasons;
-    }
+    if (_cloudSeasons.isNotEmpty) return _cloudSeasons;
     final item = _resolvedMovie;
-    if (item != null && item.seasons.isNotEmpty) {
-      return item.seasons;
-    }
+    if (item != null && item.seasons.isNotEmpty) return item.seasons;
     return [];
   }
 
-  void _toggleWatchlist() {
-    setState(() => _isInWatchlist = !_isInWatchlist);
+  Future<void> _toggleWatchlist([Movie? target]) async {
+    final movie = target ?? _resolvedMovie;
+    if (movie == null) return;
 
-    // Sync with Supabase Cloud if connected
+    final isCurrent = movie.id == _resolvedMovie?.id;
+    if (isCurrent) {
+      setState(() => _isInWatchlist = !_isInWatchlist);
+    }
+
     final profile = context.read<ProfileProvider>().activeProfile;
-    final movie = _resolvedMovie;
-    if (profile != null && movie != null) {
-      SupabaseMediaService().toggleWatchlist(
+    if (profile != null) {
+      final result = await SupabaseMediaService().toggleWatchlist(
         profileId: profile.id,
         movieId: movie.id,
       );
+      if (mounted && isCurrent) {
+        setState(() => _isInWatchlist = result);
+      }
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.surfaceDark,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AppColors.cyanPrimary, width: 0.8),
-        ),
-        content: Text(
-          _isInWatchlist ? 'Added to your Watchlist' : 'Removed from Watchlist',
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-        ),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
-
-  void _toggleDownload() {
-    if (!_isInWatchlist) {
-      _toggleWatchlist();
-    }
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: AppColors.surfaceDark,
@@ -188,11 +196,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           borderRadius: BorderRadius.circular(12),
           side: const BorderSide(color: AppColors.glassBorderBright, width: 0.8),
         ),
-        content: const Text(
-          'Offline file caching is unavailable on this platform. Title bookmarked in Watchlist for instant streaming.',
-          style: TextStyle(color: Colors.white),
+        content: Text(
+          _isInWatchlist ? 'Added to your Watchlist' : 'Removed from Watchlist',
+          style:
+              const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
         ),
-        duration: const Duration(seconds: 3),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
@@ -216,24 +225,25 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
 
     showDialog(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.85),
+      barrierColor: Colors.black.withValues(alpha: 0.88),
       builder: (context) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 680),
+            constraints: const BoxConstraints(maxWidth: 720),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(18),
               color: AppColors.surfaceDark,
-              border: Border.all(color: AppColors.glassBorderBright, width: 1.2),
+              border:
+                  Border.all(color: AppColors.glassBorderBright, width: 1.0),
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(21),
+              borderRadius: BorderRadius.circular(17),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Trailer Preview Header
                   Stack(
                     children: [
                       AspectRatio(
@@ -241,19 +251,32 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         child: CinemaImage(
                           imageUrl: media.resolvedTrailerThumb,
                           fit: BoxFit.cover,
+                          alignment: const Alignment(0, -0.5),
                         ),
                       ),
                       Positioned.fill(
                         child: Container(
                           color: Colors.black.withValues(alpha: 0.35),
                           child: Center(
-                            child: IconButton(
-                              iconSize: 64,
-                              icon: const Icon(Icons.play_circle_fill_rounded, color: AppColors.noirWhite),
-                              onPressed: () {
+                            child: InkWell(
+                              onTap: () {
                                 Navigator.pop(context);
                                 _playMovie(playableTrailer);
                               },
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                width: 64,
+                                height: 64,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.noirWhite,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: AppColors.background,
+                                  size: 38,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -262,40 +285,50 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                         top: 10,
                         right: 10,
                         child: IconButton(
-                          icon: const Icon(Icons.close_rounded, color: Colors.white),
+                          style: IconButton.styleFrom(
+                            backgroundColor:
+                                Colors.black.withValues(alpha: 0.6),
+                          ),
+                          icon: const Icon(Icons.close_rounded,
+                              color: Colors.white),
                           onPressed: () => Navigator.pop(context),
                         ),
                       ),
                     ],
                   ),
                   Padding(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${media.title} — Official 4K Trailer',
-                          style: AppTypography.titleLarge.copyWith(fontSize: 16),
+                          '${media.title} — Official Preview',
+                          style: AppTypography.titleLarge,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Streaming in full 4K UHD with Dolby Atmos on Aura Stream.',
+                          'Streaming in 4K Ultra HD with Dolby Atmos on Aura Stream.',
                           style: AppTypography.bodySmall,
                         ),
-                        const SizedBox(height: 14),
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.cyanPrimary,
-                            foregroundColor: Colors.black,
-                            minimumSize: const Size.fromHeight(42),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.noirWhite,
+                            foregroundColor: AppColors.background,
+                            minimumSize: const Size(180, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                           onPressed: () {
                             Navigator.pop(context);
-                            _playMovie(media);
+                            _playMovie(playableTrailer);
                           },
                           icon: const Icon(Icons.play_arrow_rounded),
-                          label: const Text('Play Full Movie', style: TextStyle(fontWeight: FontWeight.bold)),
+                          label: const Text(
+                            'Watch Trailer',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
                       ],
                     ),
@@ -314,7 +347,9 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (_isLoading) {
       return const Scaffold(
         backgroundColor: AppColors.background,
-        body: Center(child: CircularProgressIndicator(color: AppColors.noirWhite)),
+        body: Center(
+          child: CircularProgressIndicator(color: AppColors.noirWhite),
+        ),
       );
     }
 
@@ -322,11 +357,21 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     if (media == null) {
       return Scaffold(
         backgroundColor: AppColors.background,
-        appBar: AppBar(),
-        body: Center(child: Text('Movie not found', style: AppTypography.titleLarge)),
+        appBar: AppBar(backgroundColor: Colors.transparent),
+        body: NoirEmptyState(
+          icon: Icons.movie_creation_outlined,
+          title: 'Title not found',
+          subtitle: 'This movie or series may have been removed from the catalog.',
+          actionLabel: 'Back to Home',
+          onAction: () => context.go(RouteNames.home),
+        ),
       );
     }
 
+    final size = MediaQuery.sizeOf(context);
+    final width = size.width;
+    final hPad = ResponsiveLayout.horizontalPadding(width);
+    final isWide = width >= ResponsiveLayout.tabletBreakpoint;
     final seasons = _seasons;
     final currentSeason = seasons.isNotEmpty
         ? seasons[_selectedSeasonIndex.clamp(0, seasons.length - 1)]
@@ -340,100 +385,93 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         elevation: 0,
         leading: Padding(
           padding: const EdgeInsets.only(left: 14),
-          child: ClipOval(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-              child: Container(
-                color: Colors.black.withOpacity(0.4),
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: Colors.white),
-                  onPressed: () {
-                    if (Navigator.of(context).canPop()) {
-                      Navigator.of(context).pop();
-                    } else {
-                      context.go(RouteNames.home);
-                    }
-                  },
-                ),
-              ),
-            ),
+          child: _FloatingCircleButton(
+            icon: Icons.arrow_back_ios_new_rounded,
+            size: 18,
+            onPressed: () {
+              if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              } else {
+                context.go(RouteNames.home);
+              }
+            },
           ),
         ),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 14),
-            child: ClipOval(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: Container(
-                  color: Colors.black.withOpacity(0.4),
-                  child: IconButton(
-                    icon: const Icon(Icons.share_outlined, size: 20, color: Colors.white),
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          backgroundColor: AppColors.surfaceDark,
-                          content: Text('Aura Stream share link copied to clipboard!'),
-                          duration: Duration(seconds: 1),
-                        ),
-                      );
-                    },
+            child: _FloatingCircleButton(
+              icon: Icons.share_outlined,
+              size: 20,
+              onPressed: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    backgroundColor: AppColors.surfaceDark,
+                    content: Text('Aura Stream share link copied!'),
+                    duration: Duration(seconds: 1),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ],
       ),
       body: SingleChildScrollView(
+        controller: _scrollCtrl,
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: 120),
+        padding: const EdgeInsets.only(bottom: 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Large Hero Backdrop Header
-            _buildBackdropHeader(context, media),
+            // 1. Hero Artwork + Responsive Title/Showcase Header
+            _buildResponsiveHero(context, media, isWide: isWide, hPad: hPad),
 
-            // 2. Metadata, Specs, and Actions
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+            // 2. Main Detail Body inside MaxContentWidth
+            MaxContentWidth(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SizedBox(height: 12),
+                  // On Mobile, show Specs, Metadata, CTAs & Synopsis cleanly below hero
+                  if (!isWide)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildSoundAndVisionRow(),
+                          const SizedBox(height: 12),
+                          _buildMetadataRow(media),
+                          const SizedBox(height: 18),
+                          _buildActionButtons(media, isMobile: true),
+                          const SizedBox(height: 22),
+                          _buildSynopsisAndGenres(media),
+                        ],
+                      ),
+                    ),
 
-                  // Sound & Vision Badges (4K, Dolby Vision, Dolby Atmos, IMAX)
-                  _buildSoundAndVisionRow(),
-                  const SizedBox(height: 12),
+                  // 3. Cast & Crew Rail
+                  if (media.cast.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 28),
+                      child: _buildCastList(media.cast),
+                    ),
 
-                  // Metadata Row (Rating, Year, Maturity, Duration)
-                  _buildMetadataRow(media),
-                  const SizedBox(height: 20),
+                  // 4. Seasons & Episodes List
+                  if (currentSeason != null)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 32),
+                      child: _buildSeasonAndEpisodes(seasons, currentSeason),
+                    ),
 
-                  // Primary Action Buttons ("Watch Now", "Trailer", "Watchlist", "Download")
-                  _buildActionButtons(context, media),
-                  const SizedBox(height: 24),
-
-                  // 3. Synopsis & Genre Tags
-                  _buildSynopsis(media),
-                  const SizedBox(height: 28),
-
-                  // 4. Cast & Crew Rail
-                  if (media.cast.isNotEmpty) ...[
-                    _buildCastList(media.cast),
-                    const SizedBox(height: 28),
-                  ],
-
-                  // 5. Season Dropdown & Episodes List
-                  if (currentSeason != null) ...[
-                    _buildSeasonAndEpisodes(seasons, currentSeason),
-                    const SizedBox(height: 32),
-                  ],
-
-                  // 6. "More Like This" Recommendations Carousel
-                  if (_moreLikeThis.isNotEmpty) ...[
-                    _buildMoreLikeThisRail(),
-                  ],
+                  // 5. "More Like This" Reusable Carousel
+                  if (_moreLikeThis.isNotEmpty)
+                    MediaCarouselSection(
+                      title: 'More Like This',
+                      items: _moreLikeThis,
+                      onMovieTap: _selectRelatedMovie,
+                      onPlayTap: _playMovie,
+                      onWatchlistToggle: _toggleWatchlist,
+                    ),
                 ],
               ),
             ),
@@ -443,99 +481,158 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     );
   }
 
-  Widget _buildBackdropHeader(BuildContext context, Movie media) {
-    final height = MediaQuery.of(context).size.height * 0.48;
+  Widget _buildResponsiveHero(
+    BuildContext context,
+    Movie media, {
+    required bool isWide,
+    required double hPad,
+  }) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    final screenW = MediaQuery.sizeOf(context).width;
+    final heroHeight = isWide
+        ? (screenH * 0.66).clamp(460.0, 620.0)
+        : (screenH * 0.44).clamp(320.0, 420.0);
 
-    return Stack(
-      children: [
-        // Backdrop Image
-        SizedBox(
-          height: height,
-          width: double.infinity,
-          child: CinemaImage(
-            imageUrl: media.backdropUrl,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => Container(
-              color: AppColors.surfaceDark,
-              child: const Icon(Icons.movie, size: 64, color: AppColors.textSecondary),
-            ),
-          ),
-        ),
-
-        // Deep Cinematic Vignette Gradient Overlay into Pure #000000
-        Container(
-          height: height,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                Colors.black.withValues(alpha: 0.42),
-                Colors.transparent,
-                AppColors.background.withValues(alpha: 0.88),
-                AppColors.background,
-              ],
-              stops: const [0.0, 0.35, 0.78, 1.0],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-          ),
-        ),
-
-        // Title at bottom of full-color backdrop (Panel 3)
-        Positioned(
-          left: 24,
-          right: 24,
-          bottom: 14,
-          child: Text(
-            media.title,
-            style: AppTypography.h1.copyWith(
-              fontSize: 36,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.9,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSoundAndVisionRow() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: const BouncingScrollPhysics(),
-      child: Row(
+    return SizedBox(
+      height: heroHeight,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          _buildTechBadge('4K ULTRA HD', AppColors.noirWhite, Icons.hd_rounded),
-          const SizedBox(width: 8),
-          _buildTechBadge('DOLBY VISION', AppColors.noirSilver, Icons.remove_red_eye_outlined),
-          const SizedBox(width: 8),
-          _buildTechBadge('DOLBY ATMOS 7.1.4', AppColors.noirSilver, Icons.surround_sound_outlined),
-          const SizedBox(width: 8),
-          _buildTechBadge('IMAX ENHANCED', AppColors.textSecondary, Icons.aspect_ratio_rounded),
+          // Top-weighted crop (`Alignment(0, -0.78)`) preserves actors' heads & eyes!
+          ResponsiveHeroArtwork(
+            movie: media,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.78),
+          ),
+
+          // Mobile: Title neatly anchored at bottom of hero
+          if (!isWide)
+            Align(
+              alignment: Alignment.bottomLeft,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 14),
+                child: Text(
+                  media.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.h1.copyWith(fontSize: 30, height: 1.1),
+                ),
+              ),
+            ),
+
+          // Tablet & Desktop: Side-by-side Framed Poster + Full Info & Compact CTAs
+          if (isWide)
+            MaxContentWidth(
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, 80, hPad, 32),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // Framed 2:3 Poster Card
+                      Container(
+                        width: screenW >= 1024 ? 168 : 136,
+                        height: screenW >= 1024 ? 252 : 204,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border:
+                              Border.all(color: AppColors.glassBorderBright),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.7),
+                              blurRadius: 24,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: CinemaImage(
+                            imageUrl: media.cardPosterUrl,
+                            fit: BoxFit.cover,
+                            alignment: Alignment.topCenter,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 28),
+
+                      // Metadata, Synopsis & Compact CTAs
+                      Expanded(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 680),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                media.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.h1.copyWith(
+                                  fontSize: screenW >= 1024 ? 42 : 34,
+                                  height: 1.08,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              _buildMetadataRow(media),
+                              const SizedBox(height: 12),
+                              _buildSoundAndVisionRow(),
+                              const SizedBox(height: 12),
+                              _buildSynopsisAndGenres(media, compact: true),
+                              const SizedBox(height: 18),
+                              _buildActionButtons(media, isMobile: false),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
+  Widget _buildSoundAndVisionRow() {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        _buildTechBadge('4K ULTRA HD', AppColors.noirWhite, Icons.hd_rounded),
+        _buildTechBadge(
+            'DOLBY VISION', AppColors.noirSilver, Icons.remove_red_eye_outlined),
+        _buildTechBadge(
+            'DOLBY ATMOS', AppColors.noirSilver, Icons.surround_sound_outlined),
+        _buildTechBadge(
+            'IMAX ENHANCED', AppColors.textSecondary, Icons.aspect_ratio_rounded),
+      ],
+    );
+  }
+
   Widget _buildTechBadge(String label, Color color, IconData icon) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
       decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
+        color: AppColors.surfaceDark.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.glassBorder, width: 1.0),
+        border: Border.all(color: AppColors.glassBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: color),
-          const SizedBox(width: 6),
+          Icon(icon, size: 12.5, color: color),
+          const SizedBox(width: 5),
           Text(
             label,
             style: TextStyle(
               color: color,
               fontSize: 10,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.6,
+              letterSpacing: 0.5,
             ),
           ),
         ],
@@ -549,7 +646,6 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // Rating pill (Obsidian + Gold Star)
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
           decoration: BoxDecoration(
@@ -560,167 +656,198 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.star_rounded, size: 14, color: AppColors.kidsModeAmber),
+              const Icon(Icons.star_rounded,
+                  size: 14, color: AppColors.kidsModeAmber),
               const SizedBox(width: 4),
               Text(
                 '${media.rating} IMDb',
-                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11.5),
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11.5),
               ),
             ],
           ),
         ),
-
         Text(
           media.year,
-          style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w600, fontSize: 13),
+          style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w600,
+              fontSize: 13),
         ),
         const Text('•', style: TextStyle(color: AppColors.textMuted)),
-
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.white.withOpacity(0.24)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
             media.maturityRating,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11),
+            style: const TextStyle(
+                color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11),
           ),
         ),
         const Text('•', style: TextStyle(color: AppColors.textMuted)),
-
         Text(
           media.duration,
-          style: const TextStyle(color: AppColors.textSecondary, fontWeight: FontWeight.w500, fontSize: 13),
+          style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontWeight: FontWeight.w500,
+              fontSize: 13),
         ),
       ],
     );
   }
 
-  Widget _buildActionButtons(BuildContext context, Movie media) {
-    return Row(
+  Widget _buildActionButtons(Movie media, {required bool isMobile}) {
+    final playButton = SizedBox(
+      height: 46,
+      width: isMobile ? double.infinity : null,
+      child: FilledButton.icon(
+        onPressed: () => _playMovie(media),
+        icon: const Icon(Icons.play_arrow_rounded,
+            color: AppColors.background, size: 24),
+        label: const Text(
+          'Play Now',
+          style: TextStyle(
+            color: AppColors.background,
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
+        ),
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.noirWhite,
+          foregroundColor: AppColors.background,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+      ),
+    );
+
+    final secondaryActions = Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // Primary White "Play" Pill (Panel 3)
-        Expanded(
-          flex: 4,
-          child: SizedBox(
-            height: 48,
-            child: ElevatedButton.icon(
-              onPressed: () => _playMovie(media),
-              icon: const Icon(Icons.play_arrow_rounded, color: Colors.black, size: 24),
-              label: const Text(
-                'Play',
-                style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 14),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.noirWhite,
-                foregroundColor: Colors.black,
-                elevation: 0,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-              ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.noirWhite,
+            backgroundColor: Colors.black.withValues(alpha: 0.52),
+            side: const BorderSide(color: AppColors.glassBorderBright),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
             ),
           ),
+          onPressed: () => _showTrailerDialog(media),
+          icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+          label: const Text('Trailer'),
         ),
-
-        const SizedBox(width: 10),
-
-        // Trailer Pill
-        FrostedGlassCard(
-          borderRadius: BorderRadius.circular(999),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          backgroundColor: AppColors.surfaceDark,
-          borderColor: AppColors.glassBorder,
-          onTap: () => _showTrailerDialog(media),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_circle_outline_rounded, color: Colors.white, size: 18),
-              SizedBox(width: 6),
-              Text(
-                'Trailer',
-                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5),
-              ),
-            ],
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor:
+                _isInWatchlist ? AppColors.background : AppColors.noirWhite,
+            backgroundColor: _isInWatchlist
+                ? AppColors.noirWhite
+                : Colors.black.withValues(alpha: 0.52),
+            side: BorderSide(
+              color: _isInWatchlist
+                  ? AppColors.noirWhite
+                  : AppColors.glassBorderBright,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
           ),
-        ),
-
-        const SizedBox(width: 10),
-
-        // Watchlist Toggle Pill
-        FrostedGlassCard(
-          borderRadius: BorderRadius.circular(999),
-          padding: const EdgeInsets.all(12),
-          backgroundColor: _isInWatchlist ? AppColors.noirWhite : AppColors.surfaceDark,
-          borderColor: _isInWatchlist ? AppColors.noirWhite : AppColors.glassBorder,
-          onTap: _toggleWatchlist,
-          child: Icon(
+          onPressed: _toggleWatchlist,
+          icon: Icon(
             _isInWatchlist ? Icons.check_rounded : Icons.add_rounded,
-            color: _isInWatchlist ? Colors.black : Colors.white,
-            size: 22,
+            size: 18,
           ),
+          label: Text(_isInWatchlist ? 'In Watchlist' : 'Watchlist'),
         ),
+      ],
+    );
 
-        const SizedBox(width: 10),
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          playButton,
+          const SizedBox(height: 10),
+          secondaryActions,
+        ],
+      );
+    }
 
-        // Download Toggle Pill
-        FrostedGlassCard(
-          borderRadius: BorderRadius.circular(999),
-          padding: const EdgeInsets.all(12),
-          backgroundColor: AppColors.surfaceDark,
-          borderColor: _isDownloaded ? AppColors.success : AppColors.glassBorder,
-          onTap: _toggleDownload,
-          child: Icon(
-            _isDownloaded ? Icons.download_done_rounded : Icons.download_rounded,
-            color: _isDownloaded ? AppColors.success : Colors.white,
-            size: 22,
-          ),
-        ),
+    return Wrap(
+      spacing: 12,
+      runSpacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        playButton,
+        secondaryActions,
       ],
     );
   }
 
-  Widget _buildSynopsis(Movie media) {
+  Widget _buildSynopsisAndGenres(Movie media, {bool compact = false}) {
+    final text = media.synopsis.trim().isNotEmpty
+        ? media.synopsis.trim()
+        : 'Available now to stream in 4K Ultra HD with Dolby Atmos audio on Aura Stream.';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (!compact) ...[
+          Text(
+            'Synopsis',
+            style: AppTypography.titleLarge
+                .copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+        ],
         Text(
-          'Synopsis',
-          style: AppTypography.titleLarge.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          media.synopsis,
+          text,
+          maxLines: compact ? 3 : 6,
+          overflow: TextOverflow.ellipsis,
           style: AppTypography.bodyMedium.copyWith(
-            color: AppColors.textSecondary,
+            color: Colors.white.withValues(alpha: 0.82),
             height: 1.5,
             fontSize: 13.5,
           ),
         ),
-        const SizedBox(height: 14),
-
-        // Genre Badges
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: media.genres.map((genre) {
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                color: AppColors.neonPurple.withOpacity(0.12),
-                border: Border.all(color: AppColors.neonPurple.withOpacity(0.4), width: 1.0),
-              ),
-              child: Text(
-                genre,
-                style: const TextStyle(
-                  color: AppColors.neonPurple,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 11.5,
+        if (media.genres.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: media.genres.map((genre) {
+              return Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  color: AppColors.surfaceDark,
+                  border: Border.all(color: AppColors.glassBorderBright),
                 ),
-              ),
-            );
-          }).toList(),
-        ),
+                child: Text(
+                  genre,
+                  style: const TextStyle(
+                    color: AppColors.noirSilver,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 11.5,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
       ],
     );
   }
@@ -731,11 +858,12 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       children: [
         Text(
           'Cast & Crew',
-          style: AppTypography.titleLarge.copyWith(fontSize: 16, fontWeight: FontWeight.w700),
+          style: AppTypography.titleLarge
+              .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 14),
         SizedBox(
-          height: 115,
+          height: 116,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -748,25 +876,26 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Circular avatar with neon gradient border
                     Container(
-                      width: 58,
-                      height: 62,
+                      width: 60,
+                      height: 60,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          width: 1.5,
+                          color: AppColors.glassBorderBright,
+                          width: 1.2,
                         ),
                       ),
                       padding: const EdgeInsets.all(2),
                       child: ClipOval(
-                        child: Image.network(
-                          member.avatarUrl,
+                        child: CinemaImage(
+                          imageUrl: member.avatarUrl,
                           fit: BoxFit.cover,
+                          alignment: Alignment.topCenter,
                           errorBuilder: (_, __, ___) => Container(
                             color: AppColors.cardSurface,
-                            child: const Icon(Icons.person, color: Colors.white70),
+                            child: const Icon(Icons.person,
+                                color: Colors.white70),
                           ),
                         ),
                       ),
@@ -779,8 +908,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 11.5,
                       ),
                     ),
                     Text(
@@ -790,7 +919,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: AppColors.textMuted,
-                        fontSize: 9.5,
+                        fontSize: 10,
                       ),
                     ),
                   ],
@@ -807,16 +936,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Season Header Row with Dropdown
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
               'Episodes',
-              style: AppTypography.titleLarge.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+              style: AppTypography.titleLarge
+                  .copyWith(fontSize: 17, fontWeight: FontWeight.w700),
             ),
-
-            // Season Dropdown Selector
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
               decoration: BoxDecoration(
@@ -829,7 +956,8 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                   value: _selectedSeasonIndex.clamp(0, seasons.length - 1),
                   dropdownColor: AppColors.cardSurface,
                   borderRadius: BorderRadius.circular(14),
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.noirWhite),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                      color: AppColors.noirWhite),
                   style: const TextStyle(
                     color: AppColors.noirWhite,
                     fontWeight: FontWeight.w700,
@@ -851,26 +979,22 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
             ),
           ],
         ),
-
         const SizedBox(height: 16),
-
-        // Vertical Episode Cards Rail
         ListView.separated(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: currentSeason.episodes.length,
-          separatorBuilder: (context, index) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final episode = currentSeason.episodes[index];
-            return _buildEpisodeCard(episode);
-          },
+          separatorBuilder: (_, __) => const SizedBox(height: 12),
+          itemBuilder: (_, index) =>
+              _buildEpisodeCard(currentSeason.episodes[index]),
         ),
       ],
     );
   }
 
   Widget _buildEpisodeCard(Episode episode) {
-    return GestureDetector(
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
       onTap: () {
         final parent = _resolvedMovie;
         if (parent != null &&
@@ -905,39 +1029,45 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Episode Thumbnail with Play Overlay
             ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: SizedBox(
-                width: 114,
-                height: 72,
+                width: 124,
+                height: 74,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.network(
-                      episode.thumbnailUrl,
+                    CinemaImage(
+                      imageUrl: episode.thumbnailUrl.isNotEmpty
+                          ? episode.thumbnailUrl
+                          : (_resolvedMovie?.backdropUrl ?? ''),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: AppColors.cardSurface,
-                        child: const Icon(Icons.play_circle_outline, color: AppColors.textSecondary),
-                      ),
                     ),
-                    Container(color: Colors.black.withOpacity(0.35)),
-                    const Center(
-                      child: CircleAvatar(
-                        radius: 14,
-                        backgroundColor: Colors.black54,
-                        child: Icon(Icons.play_arrow_rounded, color: AppColors.cyanPrimary, size: 18),
+                    Container(color: Colors.black.withValues(alpha: 0.35)),
+                    Center(
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: const BoxDecoration(
+                          color: AppColors.noirWhite,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: AppColors.background,
+                          size: 18,
+                        ),
                       ),
                     ),
                     Positioned(
                       bottom: 4,
                       right: 4,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.8),
-                          borderRadius: BorderRadius.circular(3),
+                          color: Colors.black.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
                           episode.duration,
@@ -953,10 +1083,7 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                 ),
               ),
             ),
-
-            const SizedBox(width: 12),
-
-            // Episode Details
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -968,17 +1095,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
                     style: const TextStyle(
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
-                      fontSize: 13,
+                      fontSize: 13.5,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    episode.synopsis,
+                    episode.synopsis.isNotEmpty
+                        ? episode.synopsis
+                        : 'Stream this episode in 4K HDR on Aura Stream.',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppColors.textSecondary,
-                      fontSize: 11,
+                      fontSize: 12,
                       height: 1.35,
                     ),
                   ),
@@ -990,87 +1119,32 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       ),
     );
   }
+}
 
-  Widget _buildMoreLikeThisRail() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'More Like This',
-              style: AppTypography.titleLarge.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
-            ),
-            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.textMuted),
-          ],
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 170,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: _moreLikeThis.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 14),
-            itemBuilder: (context, index) {
-              final movie = _moreLikeThis[index];
-              return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    _resolvedMovie = movie;
-                  });
-                  _loadRecommendations();
-                },
-                child: Container(
-                  width: 120,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: AppColors.cardSurface,
-                    border: Border.all(color: Colors.white.withOpacity(0.12)),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(13),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CinemaImage(
-                          imageUrl: movie.posterUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
-                            color: AppColors.cardSurface,
-                            child: const Icon(Icons.movie_rounded, color: AppColors.cyanPrimary),
-                          ),
-                        ),
-                        Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          bottom: 8,
-                          left: 8,
-                          right: 8,
-                          child: Text(
-                            movie.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+class _FloatingCircleButton extends StatelessWidget {
+  final IconData icon;
+  final double size;
+  final VoidCallback onPressed;
+
+  const _FloatingCircleButton({
+    required this.icon,
+    required this.size,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipOval(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          color: Colors.black.withValues(alpha: 0.48),
+          child: IconButton(
+            icon: Icon(icon, size: size, color: Colors.white),
+            onPressed: onPressed,
           ),
         ),
-      ],
+      ),
     );
   }
 }
