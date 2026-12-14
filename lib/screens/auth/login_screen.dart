@@ -74,6 +74,17 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _handleOAuthUnavailable(String providerName) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.surfaceDark,
+        content: Text(
+          '$providerName OAuth is not configured yet. Sign in with Email/Username, OTP, or Guest below.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -299,7 +310,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: SocialLoginButton(
                         icon: Icons.apple_rounded,
                         label: 'Apple',
-                        onTap: _handleGuestLogin,
+                        onTap: () => _handleOAuthUnavailable('Apple'),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -307,7 +318,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: SocialLoginButton(
                         icon: Icons.g_mobiledata_rounded,
                         label: 'Google',
-                        onTap: _handleGuestLogin,
+                        onTap: () => _handleOAuthUnavailable('Google'),
                       ),
                     ),
                   ],

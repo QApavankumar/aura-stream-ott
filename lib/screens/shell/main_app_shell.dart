@@ -10,6 +10,7 @@ import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
+import '../home/home_feed_screen.dart';
 import '../../widgets/common/cinema_image.dart';
 import '../../widgets/glass_dock/dock_item.dart';
 import '../../widgets/glass_dock/floating_frosted_dock.dart';
@@ -63,6 +64,9 @@ class _MainAppShellState extends State<MainAppShell> {
   void _onBranchTap(int branchIndex, {String? pillLabel}) {
     if (pillLabel != null) {
       setState(() => _selectedDesktopHomePill = pillLabel);
+      if (branchIndex == 0) {
+        homeFeedFilterNotifier.value = pillLabel;
+      }
     }
     widget.navigationShell.goBranch(
       branchIndex,
@@ -71,13 +75,25 @@ class _MainAppShellState extends State<MainAppShell> {
   }
 
   Future<void> _openQuickSearch(BuildContext context) async {
+    final profile = context.read<ProfileProvider>().activeProfile;
     final catalog = await SupabaseMediaService().fetchMovies();
+    final filteredCatalog = (profile?.isKids == true)
+        ? catalog
+            .where((m) =>
+                m.maturityRating.toUpperCase() == 'ALL' ||
+                m.maturityRating.toUpperCase().contains('7+') ||
+                m.genres.any((g) =>
+                    g.toLowerCase().contains('family') ||
+                    g.toLowerCase().contains('kids') ||
+                    g.toLowerCase().contains('animation')))
+            .toList()
+        : catalog;
     if (!context.mounted) return;
 
     showDialog(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
-      builder: (_) => _QuickSearchDialog(catalog: catalog),
+      builder: (_) => _QuickSearchDialog(catalog: filteredCatalog),
     );
   }
 

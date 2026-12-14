@@ -16,6 +16,9 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   bool _sessionRestored = false;
+  bool _isVip = false;
+  String _subscriptionPlan = 'free';
+  DateTime? _subscriptionExpiresAt;
 
   AuthStatus get status => _status;
   AuthUser? get currentUser => _currentUser;
@@ -26,6 +29,9 @@ class AuthProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isLiveBackend => _authService.isReady;
+  bool get isVip => _isVip;
+  String get subscriptionPlan => _subscriptionPlan;
+  DateTime? get subscriptionExpiresAt => _subscriptionExpiresAt;
 
   AuthProvider() {
     if (_authService.isReady && _authService.currentUser != null) {
@@ -55,6 +61,7 @@ class AuthProvider extends ChangeNotifier {
           Map<String, dynamic>.from(refreshedData['user'] as Map),
         );
         _status = AuthStatus.authenticated;
+        await refreshSubscription();
         notifyListeners();
         return;
       }
@@ -63,10 +70,9 @@ class AuthProvider extends ChangeNotifier {
       final access = await _apiService.getAccessToken();
       final cachedUser = await _apiService.getCachedUser();
       if (access != null && cachedUser != null) {
-        // Note: if refresh failed specifically due to invalid/revoked token,
-        // AuthApiService.tryRefreshSession already cleared storage.
         _currentUser = AuthUser.fromApiJson(cachedUser);
         _status = AuthStatus.authenticated;
+        await refreshSubscription();
         notifyListeners();
       }
     } catch (e) {
@@ -129,6 +135,7 @@ class AuthProvider extends ChangeNotifier {
       _pendingIdentifier = null;
       _status = AuthStatus.authenticated;
       _isLoading = false;
+      await refreshSubscription();
       notifyListeners();
       return true;
     } catch (e) {
@@ -185,6 +192,7 @@ class AuthProvider extends ChangeNotifier {
       }
       _status = AuthStatus.authenticated;
       _isLoading = false;
+      await refreshSubscription();
       notifyListeners();
       return true;
     } catch (e) {
@@ -445,7 +453,41 @@ class AuthProvider extends ChangeNotifier {
     _pendingResetEmail = null;
     _pendingResetToken = null;
     _errorMessage = null;
+    _isVip = false;
+    _subscriptionPlan = 'free';
+    _subscriptionExpiresAt = null;
     notifyListeners();
+  }
+
+  Future<void> refreshSubscription() async {
+    try {
+      if (await _apiService.hasNodeSession()) {
+        final sub = await _apiService.getSubscription();
+        _isVip = sub['isVip'] == true;
+        _subscriptionPlan = (sub['plan'] ?? 'free').toString();
+        _subscriptionExpiresAt = sub['expires_at'] != null
+            ? DateTime.tryParse(sub['expires_at'].toString())
+            : null;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> upgradeSubscription(String plan) async {
+    try {
+      final sub = await _apiService.upgradeSubscription(plan);
+      _isVip = sub['isVip'] == true;
+      _subscriptionPlan = (sub['plan'] ?? plan).toString();
+      _subscriptionExpiresAt = sub['expires_at'] != null
+          ? DateTime.tryParse(sub['expires_at'].toString())
+          : null;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> logoutAllSessions() async {
@@ -459,6 +501,9 @@ class AuthProvider extends ChangeNotifier {
     _pendingResetEmail = null;
     _pendingResetToken = null;
     _errorMessage = null;
+    _isVip = false;
+    _subscriptionPlan = 'free';
+    _subscriptionExpiresAt = null;
     notifyListeners();
   }
 

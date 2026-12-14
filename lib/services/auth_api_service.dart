@@ -121,6 +121,179 @@ class AuthApiService {
     );
   }
 
+  Future<Map<String, dynamic>> _deleteRequest(String path) async {
+    final uri = Uri.parse('$_baseUrl$path');
+    final access = await _storage.getAccessToken();
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (access != null && access.isNotEmpty) 'Authorization': 'Bearer $access',
+    };
+    final res = await _client
+        .delete(uri, headers: headers)
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode == 401) {
+      final refreshed = await tryRefreshSession();
+      if (refreshed != null) return _deleteRequest(path);
+    }
+    return res.body.isNotEmpty
+        ? Map<String, dynamic>.from(jsonDecode(res.body) as Map)
+        : <String, dynamic>{};
+  }
+
+  Future<bool> hasNodeSession() async {
+    final token = await _storage.getAccessToken();
+    return token != null && token.isNotEmpty;
+  }
+
+  Future<List<Map<String, dynamic>>> getViewerProfiles() async {
+    final res = await _request('GET', '/api/viewer/profiles', requiresAuth: true);
+    final raw = (res['data']?['profiles'] as List?) ?? [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>?> createViewerProfile({
+    required String name,
+    required String avatarIcon,
+    required String themeColorHex,
+    required bool isKids,
+    required String contentRating,
+    String? kidsPin,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/viewer/profiles',
+      requiresAuth: true,
+      body: {
+        'name': name,
+        'avatarIcon': avatarIcon,
+        'themeColorHex': themeColorHex,
+        'isKids': isKids,
+        'contentRating': contentRating,
+        'kidsPin': kidsPin,
+      },
+    );
+    final p = res['data']?['profile'];
+    return p is Map ? Map<String, dynamic>.from(p) : null;
+  }
+
+  Future<void> updateViewerProfilePin(String profileId, String? kidsPin) async {
+    await _request(
+      'PUT',
+      '/api/viewer/profiles/$profileId/pin',
+      requiresAuth: true,
+      body: {'kidsPin': kidsPin},
+    );
+  }
+
+  Future<void> deleteViewerProfile(String profileId) async {
+    await _deleteRequest('/api/viewer/profiles/$profileId');
+  }
+
+  Future<List<Map<String, dynamic>>> getViewerWatchlist(String profileId) async {
+    final res = await _request(
+      'GET',
+      '/api/viewer/watchlist?profileId=$profileId',
+      requiresAuth: true,
+    );
+    final raw = (res['data']?['items'] as List?) ?? [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<bool> toggleViewerWatchlist(String profileId, String movieId) async {
+    final res = await _request(
+      'POST',
+      '/api/viewer/watchlist/toggle',
+      requiresAuth: true,
+      body: {'profileId': profileId, 'movieId': movieId},
+    );
+    return res['data']?['isInWatchlist'] == true;
+  }
+
+  Future<List<Map<String, dynamic>>> getViewerWatchHistory(
+      String profileId) async {
+    final res = await _request(
+      'GET',
+      '/api/viewer/watch-history?profileId=$profileId',
+      requiresAuth: true,
+    );
+    final raw = (res['data']?['items'] as List?) ?? [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> upsertViewerWatchHistory({
+    required String profileId,
+    required String movieId,
+    required double progress,
+    required String remainingTime,
+  }) async {
+    await _request(
+      'PUT',
+      '/api/viewer/watch-history',
+      requiresAuth: true,
+      body: {
+        'profileId': profileId,
+        'movieId': movieId,
+        'progress': progress,
+        'remainingTime': remainingTime,
+      },
+    );
+  }
+
+  Future<void> deleteViewerWatchHistory(
+      String profileId, String movieId) async {
+    await _deleteRequest(
+        '/api/viewer/watch-history/$movieId?profileId=$profileId');
+  }
+
+  Future<Map<String, dynamic>> getViewerSettings() async {
+    final res =
+        await _request('GET', '/api/viewer/settings', requiresAuth: true);
+    final s = res['data']?['settings'];
+    return s is Map ? Map<String, dynamic>.from(s) : {};
+  }
+
+  Future<Map<String, dynamic>> updateViewerSettings(
+      Map<String, dynamic> settings) async {
+    final res = await _request(
+      'PUT',
+      '/api/viewer/settings',
+      requiresAuth: true,
+      body: settings,
+    );
+    final s = res['data']?['settings'];
+    return s is Map ? Map<String, dynamic>.from(s) : settings;
+  }
+
+  Future<List<Map<String, dynamic>>> getActiveSessions() async {
+    final res =
+        await _request('GET', '/api/viewer/sessions', requiresAuth: true);
+    final raw = (res['data']?['sessions'] as List?) ?? [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> revokeSessionById(String sessionId) async {
+    await _deleteRequest('/api/viewer/sessions/$sessionId');
+  }
+
+  Future<Map<String, dynamic>> getSubscription() async {
+    final res =
+        await _request('GET', '/api/viewer/subscription', requiresAuth: true);
+    final sub = res['data']?['subscription'];
+    return sub is Map ? Map<String, dynamic>.from(sub) : {};
+  }
+
+  Future<Map<String, dynamic>> upgradeSubscription(String plan) async {
+    final res = await _request(
+      'POST',
+      '/api/viewer/subscription/upgrade',
+      requiresAuth: true,
+      body: {'plan': plan},
+    );
+    final sub = res['data']?['subscription'];
+    return sub is Map ? Map<String, dynamic>.from(sub) : {};
+  }
+
   Future<Map<String, dynamic>> signup({
     required String fullName,
     required String username,

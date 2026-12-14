@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
 import 'route_names.dart';
+import '../../providers/auth_provider.dart';
 import '../../screens/splash/splash_screen.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/otp_verification_screen.dart';
@@ -37,6 +39,28 @@ class AppRouter {
     navigatorKey: rootNavigatorKey,
     initialLocation: RouteNames.splash,
     debugLogDiagnostics: true,
+    redirect: (context, state) {
+      final loc = state.matchedLocation;
+      const publicPrefixes = [
+        RouteNames.splash,
+        RouteNames.login,
+        RouteNames.signup,
+        RouteNames.forgotPassword,
+        RouteNames.resetPassword,
+        RouteNames.admin,
+      ];
+      if (publicPrefixes.any((p) => loc.startsWith(p))) {
+        return null;
+      }
+
+      try {
+        final auth = Provider.of<AuthProvider>(context, listen: false);
+        if (!auth.isAuthenticated) {
+          return RouteNames.login;
+        }
+      } catch (_) {}
+      return null;
+    },
     routes: [
       // 1. Splash Screen
       GoRoute(
@@ -123,6 +147,14 @@ class AppRouter {
         path: RouteNames.player,
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) {
+          if (state.extra is PlayerLaunchArgs) {
+            final args = state.extra as PlayerLaunchArgs;
+            return VideoPlayerScreen(
+              movieId: args.movieId,
+              playlist: args.playlist,
+              initialPlaylistIndex: args.initialIndex,
+            );
+          }
           if (state.extra is Movie) {
             final movie = state.extra as Movie;
             final resolvedStreamUrl =
@@ -133,7 +165,8 @@ class AppRouter {
               movieId: movie.id,
               streamUrl: resolvedStreamUrl,
               title: movie.title,
-              subtitle: '${movie.year} • ${movie.rating} • ${movie.genres.isNotEmpty ? movie.genres.first : 'Action'}',
+              subtitle:
+                  '${movie.year} • ${movie.rating} • ${movie.genres.isNotEmpty ? movie.genres.first : 'Action'}',
               thumbnailUrl: movie.backdropUrl.isNotEmpty
                   ? movie.backdropUrl
                   : movie.posterUrl,

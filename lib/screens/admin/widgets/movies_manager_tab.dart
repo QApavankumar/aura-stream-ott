@@ -169,6 +169,18 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
     bool isPublished = existing?['is_published'] != false;
     bool isSaving = false;
 
+    final List<Map<String, String>> castList = ((existing?['cast_crew'] as List?) ?? [])
+        .whereType<Map>()
+        .map((c) => <String, String>{
+              'name': (c['name'] ?? '').toString(),
+              'character': (c['character'] ?? '').toString(),
+              'avatarUrl': (c['avatarUrl'] ?? c['avatar_url'] ?? '').toString(),
+            })
+        .toList();
+    final castNameCtrl = TextEditingController();
+    final castRoleCtrl = TextEditingController();
+    final castAvatarCtrl = TextEditingController();
+
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -381,6 +393,82 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+
+                  // Cast & Crew Editor
+                  Text(
+                    'Cast & Crew (${castList.length})',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: AppColors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (castList.isNotEmpty)
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: castList.asMap().entries.map((e) {
+                        return Chip(
+                          label: Text('${e.value['name']} (${e.value['character']})'),
+                          onDeleted: () =>
+                              setDialogState(() => castList.removeAt(e.key)),
+                        );
+                      }).toList(),
+                    ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: castNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Actor Name',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: castRoleCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Character',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: castAvatarCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Avatar URL (opt)',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Add Cast Member',
+                        icon: const Icon(Icons.add_circle_outline_rounded),
+                        onPressed: () {
+                          if (castNameCtrl.text.trim().isEmpty) return;
+                          setDialogState(() {
+                            castList.add({
+                              'name': castNameCtrl.text.trim(),
+                              'character': castRoleCtrl.text.trim().isEmpty
+                                  ? 'Cast'
+                                  : castRoleCtrl.text.trim(),
+                              'avatarUrl': castAvatarCtrl.text.trim(),
+                            });
+                            castNameCtrl.clear();
+                            castRoleCtrl.clear();
+                            castAvatarCtrl.clear();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -436,6 +524,7 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                           'is_vip': isVip,
                           'is_featured': isFeatured,
                           'is_published': isPublished,
+                          'cast_crew': castList,
                         });
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadMovies();

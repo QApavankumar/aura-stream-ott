@@ -73,16 +73,19 @@ class ProfileProvider extends ChangeNotifier {
   }
 
   // Update Kids PIN and Toggle
-  void updateKidsPinSettings({required bool isEnabled, String? newPin}) async {
+  Future<void> updateKidsPinSettings({
+    required bool isEnabled,
+    String? newPin,
+  }) async {
     _isKidsPinEnabled = isEnabled;
     if (newPin != null && newPin.length == AppConstants.kidsPinLength) {
       _kidsPin = newPin;
-      if (_profileService.isReady && _activeProfile != null) {
-        await _profileService.updateKidsPin(
-          profileId: _activeProfile!.id,
-          newPin: isEnabled ? newPin : null,
-        );
-      }
+    }
+    if (_activeProfile != null) {
+      await _profileService.updateKidsPin(
+        profileId: _activeProfile!.id,
+        newPin: isEnabled ? _kidsPin : null,
+      );
     }
     notifyListeners();
   }

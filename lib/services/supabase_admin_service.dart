@@ -117,6 +117,19 @@ class SupabaseAdminService {
     });
   }
 
+  Future<void> setUserAccountStatus({
+    required String userId,
+    required String source,
+    required String status,
+  }) async {
+    if (_client == null) return;
+    await _client!.rpc('admin_set_user_account_status', params: {
+      'target_user_id': userId,
+      'source_type': source,
+      'new_status': status,
+    });
+  }
+
   // =========================================================================
   // 3. SUPABASE STORAGE (`media` BUCKET)
   // =========================================================================
@@ -180,6 +193,28 @@ class SupabaseAdminService {
     await _client!.storage
         .from(mediaBucket)
         .remove(['$folder/$fileName']);
+  }
+
+  /// Replaces an existing object at the exact same path, preserving its public URL.
+  Future<String> replaceMediaBucketFile({
+    required String folder,
+    required String existingFileName,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    if (_client == null) {
+      throw Exception('Supabase is not configured.');
+    }
+    final objectPath = '$folder/$existingFileName';
+    await _client!.storage.from(mediaBucket).uploadBinary(
+          objectPath,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: contentType,
+            upsert: true,
+          ),
+        );
+    return _client!.storage.from(mediaBucket).getPublicUrl(objectPath);
   }
 
   // =========================================================================

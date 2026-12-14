@@ -7,12 +7,15 @@ import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
 import '../../widgets/common/noir_states.dart';
 import '../../widgets/common/responsive_hero_artwork.dart';
+import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 import '../../widgets/feed/media_carousel_section.dart';
+import '../player/video_player_screen.dart';
 
 /// Minimal Cinema Noir Movie & Series Detail Screen for Aura Stream.
 /// - Top-weighted hero artwork (`Alignment(0, -0.78)`) so actor faces & heads are never cropped.
@@ -140,9 +143,20 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     _loadCloudSeasons();
   }
 
-  void _playMovie([Movie? movie]) {
+  Future<void> _playMovie([Movie? movie]) async {
     final target = movie ?? _resolvedMovie;
     if (target == null) return;
+
+    if (target.isVip) {
+      final auth = context.read<AuthProvider>();
+      if (!auth.isVip) {
+        final unlocked = await VipUpgradeDialog.show(
+          context,
+          titleContext: target.title,
+        );
+        if (!unlocked || !mounted) return;
+      }
+    }
 
     if (widget.onPlayPressed != null) {
       widget.onPlayPressed!(target);
@@ -985,39 +999,61 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
           physics: const NeverScrollableScrollPhysics(),
           itemCount: currentSeason.episodes.length,
           separatorBuilder: (_, __) => const SizedBox(height: 12),
-          itemBuilder: (_, index) =>
-              _buildEpisodeCard(currentSeason.episodes[index]),
+          itemBuilder: (_, index) => _buildEpisodeCard(
+            currentSeason,
+            currentSeason.episodes[index],
+            index,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildEpisodeCard(Episode episode) {
+  Widget _buildEpisodeCard(Season season, Episode episode, int index) {
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () {
+      onTap: () async {
         final parent = _resolvedMovie;
         if (parent != null &&
             episode.videoUrl != null &&
             episode.videoUrl!.trim().isNotEmpty) {
-          _playMovie(Movie(
-            id: parent.id,
-            title: '${parent.title} • ${episode.title}',
-            synopsis: episode.synopsis,
-            backdropUrl: episode.thumbnailUrl.isNotEmpty
-                ? episode.thumbnailUrl
-                : parent.backdropUrl,
-            posterUrl: parent.posterUrl,
-            genres: parent.genres,
-            rating: parent.rating,
-            year: parent.year,
-            maturityRating: parent.maturityRating,
-            duration: episode.duration,
-            videoUrl: episode.videoUrl,
-          ));
-        } else {
-          _playMovie();
+          if (parent.isVip) {
+            final auth = context.read<AuthProvider>();
+            if (!auth.isVip) {
+              final unlocked = await VipUpgradeDialog.show(
+                context,
+                titleContext: parent.title,
+              );
+              if (!unlocked || !mounted) return;
+            }
+          }
+
+          final entries = season.episodes
+              .where((e) => (e.videoUrl ?? '').trim().isNotEmpty)
+              .map((e) => PlayerPlaylistEntry(
+                    title: '${parent.title} • ${e.title}',
+                    subtitle:
+                        'S${season.seasonNumber} : E${e.episodeNumber} • ${e.duration}',
+                    videoUrl: e.videoUrl!.trim(),
+                    thumbnailUrl: e.thumbnailUrl.isNotEmpty
+                        ? e.thumbnailUrl
+                        : parent.backdropUrl,
+                  ))
+              .toList();
+
+          if (entries.isNotEmpty) {
+            context.push(
+              RouteNames.player,
+              extra: PlayerLaunchArgs(
+                movieId: parent.id,
+                playlist: entries,
+                initialIndex: index.clamp(0, entries.length - 1),
+              ),
+            );
+            return;
+          }
         }
+        _playMovie();
       },
       child: Container(
         padding: const EdgeInsets.all(10),

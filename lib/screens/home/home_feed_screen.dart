@@ -7,13 +7,18 @@ import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/noir_states.dart';
 import '../../widgets/common/responsive_hero_artwork.dart';
+import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 import '../../widgets/feed/media_carousel_section.dart';
 import '../../widgets/feed/modern_top_app_bar.dart';
 import '../details/movie_detail_screen.dart';
+
+/// Shared notifier allowing Desktop navbar (`Home | Originals | Cinema`) to filter Home feed.
+final ValueNotifier<String> homeFeedFilterNotifier = ValueNotifier<String>('Home');
 
 /// Minimal Cinema Noir Responsive Home Screen Feed for Aura Stream.
 /// - Responsive Hero Banner switching automatically between Desktop (16:9),
@@ -55,13 +60,19 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   List<Movie> _continueWatching = [];
   List<Movie> _top10 = [];
   Set<String> _watchlistIds = {};
+  Map<String, dynamic> _homepageConfig = {};
   int _heroIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    homeFeedFilterNotifier.addListener(_onFilterChanged);
     _loadFeedData();
     _initRealtimeStream();
+  }
+
+  void _onFilterChanged() {
+    if (mounted) setState(() {});
   }
 
   void _initRealtimeStream() {
@@ -86,9 +97,10 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
       final profileId = profile?.id;
 
       final results = await Future.wait([
-        _mediaService.fetchHeroMovies(limit: 6),
+        _mediaService.fetchHeroMovies(limit: 8),
         _mediaService.fetchMovies(limit: 100),
         _mediaService.fetchTop10(),
+        _mediaService.fetchHomepageConfig(),
         if (profileId != null)
           _mediaService.fetchContinueWatching(profileId: profileId)
         else
@@ -100,12 +112,16 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
       ]);
 
       if (!mounted) return;
-      final watchlist = results[4];
+      final config = results[3] as Map<String, dynamic>;
+      final maxHero = (config['max_hero_items'] as num?)?.toInt() ?? 5;
+      final watchlist = results[5] as List<Movie>;
+
       setState(() {
-        _heroMovies = results[0];
-        _allMovies = results[1];
-        _top10 = results[2];
-        _continueWatching = results[3];
+        _homepageConfig = config;
+        _heroMovies = (results[0] as List<Movie>).take(maxHero.clamp(1, 10)).toList();
+        _allMovies = results[1] as List<Movie>;
+        _top10 = results[2] as List<Movie>;
+        _continueWatching = results[4] as List<Movie>;
         _watchlistIds = watchlist.map((m) => m.id).toSet();
         if (_heroIndex >= _heroMovies.length) _heroIndex = 0;
         _isLoading = false;
@@ -121,9 +137,58 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
 
   @override
   void dispose() {
+    homeFeedFilterNotifier.removeListener(_onFilterChanged);
     _moviesSubscription?.cancel();
     _heroPageCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _playMovie(Movie movie) async {
+    if (movie.isVip) {
+      final auth = context.read<AuthProvider>();
+      if (!auth.isVip) {
+        final unlocked = await VipUpgradeDialog.show(
+          context,
+          titleContext: movie.title,
+        );
+        if (!unlocked || !mounted) return;
+      }
+    }
+    if (widget.onPlayMovie != null) {
+      widget.onPlayMovie!(movie);
+      return;
+    }
+    context.push(RouteNames.player, extra: movie);
+  }
+
+  List<Movie> _applyActiveFilters(List<Movie> source) {
+    final profile = context.read<ProfileProvider>().activeProfile;
+    final activePill = homeFeedFilterNotifier.value;
+
+    Iterable<Movie> list = source;
+    if (profile?.isKids == true) {
+      list = list.where((m) =>
+          m.maturityRating.toUpperCase() == 'ALL' ||
+          m.maturityRating.toUpperCase().contains('7+') ||
+          m.genres.any((g) =>
+              g.toLowerCase().contains('family') ||
+              g.toLowerCase().contains('kids') ||
+              g.toLowerCase().contains('animation')));
+    }
+    if (activePill == 'Originals') {
+      list = list.where((m) =>
+          m.isVip ||
+          (m.badge ?? '').toLowerCase().contains('original') ||
+          m.genres.any((g) => g.toLowerCase().contains('original')));
+    } else if (activePill == 'Cinema') {
+      list = list.where((m) =>
+          m.isPopular4k ||
+          m.genres.any((g) =>
+              g.toLowerCase().contains('drama') ||
+              g.toLowerCase().contains('action') ||
+              g.toLowerCase().contains('sci-fi')));
+    }
+    return list.toList();
   }
 
   void _openDetails(Movie movie) {
@@ -138,14 +203,6 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
         MaterialPageRoute(builder: (_) => MovieDetailScreen(item: movie)),
       );
     }
-  }
-
-  void _playMovie(Movie movie) {
-    if (widget.onPlayMovie != null) {
-      widget.onPlayMovie!(movie);
-      return;
-    }
-    context.push(RouteNames.player, extra: movie);
   }
 
   Future<void> _toggleWatchlist(Movie movie) async {
@@ -182,20 +239,22 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
     );
   }
 
-  List<Movie> _filterByGenres(List<String> keywords) {
+  List<Movie> _filterByGenres(List<Movie> source, List<String> keywords) {
     final lower = keywords.map((k) => k.toLowerCase()).toList();
-    return _allMovies.where((m) {
+    return source.where((m) {
       final genresLower = m.genres.map((g) => g.toLowerCase()).toList();
       return lower.any((k) => genresLower.any((g) => g.contains(k)));
     }).toList();
   }
 
   List<({String title, List<Movie> items, bool isLandscape})> _buildCarousels() {
-    final trending = _allMovies
+    final movies = _applyActiveFilters(_allMovies);
+    final showTrending = _homepageConfig['show_trending_rail'] != false;
+    final trending = movies
         .where((m) => m.isHero || m.isFeatured || m.isPopular4k)
         .toList();
-    final popular = _allMovies.where((m) => m.isPopular4k).toList();
-    final kids = _allMovies
+    final popular = movies.where((m) => m.isPopular4k).toList();
+    final kids = movies
         .where((m) =>
             m.maturityRating.toUpperCase() == 'ALL' ||
             m.maturityRating.toUpperCase().contains('7+') ||
@@ -204,35 +263,36 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                 g.toLowerCase().contains('kids') ||
                 g.toLowerCase().contains('animation')))
         .toList();
-    final originals = _allMovies
+    final originals = movies
         .where((m) =>
             m.isVip ||
             (m.badge ?? '').toLowerCase().contains('original') ||
             m.genres.any((g) => g.toLowerCase().contains('original')))
         .toList();
 
-    final recommended = _allMovies.reversed.toList();
+    final recommended = movies.reversed.toList();
 
     final sections = <({String title, List<Movie> items, bool isLandscape})>[
-      (
-        title: 'Trending Now',
-        items: trending.isNotEmpty ? trending : _allMovies.take(10).toList(),
-        isLandscape: false,
-      ),
+      if (showTrending)
+        (
+          title: 'Trending Now',
+          items: trending.isNotEmpty ? trending : movies.take(10).toList(),
+          isLandscape: false,
+        ),
       if (_continueWatching.isNotEmpty)
         (
           title: 'Continue Watching',
-          items: _continueWatching,
+          items: _applyActiveFilters(_continueWatching),
           isLandscape: true,
         ),
       (
         title: 'Popular Movies',
-        items: popular.isNotEmpty ? popular : _allMovies.take(12).toList(),
+        items: popular.isNotEmpty ? popular : movies.take(12).toList(),
         isLandscape: false,
       ),
       (
         title: 'Recently Added',
-        items: _allMovies,
+        items: movies,
         isLandscape: false,
       ),
       (
@@ -242,27 +302,27 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
       ),
       (
         title: 'Top Rated',
-        items: _top10,
+        items: _applyActiveFilters(_top10),
         isLandscape: false,
       ),
       (
         title: 'Action & Adventure',
-        items: _filterByGenres(['action', 'adventure', 'sci-fi']),
+        items: _filterByGenres(movies, ['action', 'adventure', 'sci-fi']),
         isLandscape: false,
       ),
       (
         title: 'Comedy',
-        items: _filterByGenres(['comedy']),
+        items: _filterByGenres(movies, ['comedy']),
         isLandscape: false,
       ),
       (
         title: 'Drama',
-        items: _filterByGenres(['drama', 'history', 'epic']),
+        items: _filterByGenres(movies, ['drama', 'history', 'epic']),
         isLandscape: false,
       ),
       (
         title: 'Thriller',
-        items: _filterByGenres(['thriller', 'mystery', 'crime']),
+        items: _filterByGenres(movies, ['thriller', 'mystery', 'crime']),
         isLandscape: false,
       ),
       (

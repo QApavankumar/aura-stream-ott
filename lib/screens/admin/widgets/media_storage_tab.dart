@@ -127,6 +127,51 @@ class _MediaStorageTabState extends State<MediaStorageTab> {
     }
   }
 
+  Future<void> _replaceFile(FileObject existingFile) async {
+    setState(() => _isUploading = true);
+    try {
+      final isVideoFolder = _selectedFolder == 'videos';
+      final PlatformFile? picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: isVideoFolder
+            ? ['mp4', 'mov', 'webm', 'm4v']
+            : ['jpg', 'jpeg', 'png', 'webp', 'mp4'],
+      );
+      if (picked == null) {
+        if (mounted) setState(() => _isUploading = false);
+        return;
+      }
+      final bytes = await picked.readAsBytes();
+      final ext = existingFile.name.split('.').last.toLowerCase();
+      await _admin.replaceMediaBucketFile(
+        folder: _selectedFolder,
+        existingFileName: existingFile.name,
+        bytes: bytes,
+        contentType: _mimeFromExt(ext),
+      );
+      if (mounted) {
+        setState(() => _isUploading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Replaced $_selectedFolder/${existingFile.name}'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+        await _loadFolder();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Replace failed: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _deleteFile(FileObject file) async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -341,6 +386,15 @@ class _MediaStorageTabState extends State<MediaStorageTab> {
                                           ),
                                         );
                                       },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Replace File (Keep URL)',
+                                      icon: const Icon(
+                                          Icons.swap_horiz_rounded,
+                                          size: 20),
+                                      onPressed: _isUploading
+                                          ? null
+                                          : () => _replaceFile(f),
                                     ),
                                     IconButton(
                                       tooltip: 'Delete File',

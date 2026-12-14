@@ -5,14 +5,37 @@ import '../models/media_item.dart';
 import '../widgets/feed/modern_hero_banner.dart';
 import '../widgets/feed/live_match_card.dart';
 import '../widgets/feed/popular_4k_card.dart';
+import 'auth_api_service.dart';
 import 'supabase_service.dart';
 
 class SupabaseMediaService {
   final SupabaseService _service = SupabaseService.instance;
+  final AuthApiService _apiService = AuthApiService();
 
   SupabaseClient? get _client => _service.client;
 
   bool get isReady => _service.isReady && _client != null;
+
+  Future<bool> get _useNodeApi async => _apiService.hasNodeSession();
+
+  /// Fetch homepage curation flags from `public.app_settings`.
+  Future<Map<String, dynamic>> fetchHomepageConfig() async {
+    if (!isReady) return {};
+    try {
+      final row = await _client!
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'homepage_config')
+          .maybeSingle();
+      if (row != null && row['value'] is Map) {
+        return Map<String, dynamic>.from(row['value'] as Map);
+      }
+      return {};
+    } catch (e) {
+      debugPrint('[SupabaseMediaService] fetchHomepageConfig error: $e');
+      return {};
+    }
+  }
 
   /// Stream changes to the movies table for real-time live synchronization.
   Stream<List<Map<String, dynamic>>>? watchMovies() {
@@ -25,7 +48,7 @@ class SupabaseMediaService {
     }
   }
 
-  /// Fetch paginated movies from the Supabase catalog.
+  /// Fetch paginated published movies sorted by display_priority ASC, created_at DESC.
   Future<List<Movie>> fetchMovies({int limit = 60, int offset = 0}) async {
     if (!isReady) return [];
 
@@ -36,9 +59,12 @@ class SupabaseMediaService {
           .order('created_at', ascending: false)
           .range(offset, offset + limit - 1);
       final List<dynamic> data = response as List<dynamic>;
-      return data
+      final list = data
+          .where((json) => (json as Map)['is_published'] != false)
           .map((json) => _mapJsonToMovie(json as Map<String, dynamic>))
           .toList();
+      list.sort((a, b) => a.displayPriority.compareTo(b.displayPriority));
+      return list;
     } catch (e) {
       debugPrint('[SupabaseMediaService] fetchMovies error: $e');
       return [];
@@ -63,11 +89,14 @@ class SupabaseMediaService {
             .from('movies')
             .select()
             .order('created_at', ascending: false)
-            .limit(3) as List<dynamic>;
+            .limit(limit) as List<dynamic>;
       }
-      return data
+      final list = data
+          .where((json) => (json as Map)['is_published'] != false)
           .map((json) => _mapJsonToMovie(json as Map<String, dynamic>))
           .toList();
+      list.sort((a, b) => a.displayPriority.compareTo(b.displayPriority));
+      return list;
     } catch (e) {
       debugPrint('[SupabaseMediaService] fetchHeroMovies error: $e');
       return [];
@@ -256,9 +285,12 @@ class SupabaseMediaService {
     required String profileId,
     required String movieId,
   }) async {
-    if (!isReady) return false;
-
     try {
+      if (await _useNodeApi) {
+        final list = await _apiService.getViewerWatchlist(profileId);
+        return list.any((m) => m['id']?.toString() == movieId);
+      }
+      if (!isReady) return false;
       final response = await _client!
           .from('watchlist')
           .select('id')
@@ -278,9 +310,11 @@ class SupabaseMediaService {
     required String profileId,
     required String movieId,
   }) async {
-    if (!isReady) return false;
-
     try {
+      if (await _useNodeApi) {
+        return _apiService.toggleViewerWatchlist(profileId, movieId);
+      }
+      if (!isReady) return false;
       final userId = _client!.auth.currentUser?.id;
       final isSaved = await isMovieInWatchlist(
         profileId: profileId,
@@ -315,9 +349,17 @@ class SupabaseMediaService {
     required double progress,
     required String remainingTime,
   }) async {
-    if (!isReady) return;
-
     try {
+      if (await _useNodeApi) {
+        await _apiService.upsertViewerWatchHistory(
+          profileId: profileId,
+          movieId: movieId,
+          progress: progress,
+          remainingTime: remainingTime,
+        );
+        return;
+      }
+      if (!isReady) return;
       final userId = _client!.auth.currentUser?.id;
       await _client!.from('watch_history').upsert({
         'user_id': userId,
@@ -334,9 +376,19 @@ class SupabaseMediaService {
 
   /// Fetch all "Continue Watching" items for the active profile.
   Future<List<Movie>> fetchContinueWatching({required String profileId}) async {
-    if (!isReady) return [];
-
     try {
+      if (await _useNodeApi) {
+        final items = await _apiService.getViewerWatchHistory(profileId);
+        return items
+            .map((json) => _mapJsonToMovie(
+                  json,
+                  progress: (json['progress'] as num?)?.toDouble(),
+                  remainingTime: json['remaining_time'] as String?,
+                ))
+            .toList();
+      }
+      if (!isReady) return [];
+
       final response = await _client!
           .from('watch_history')
           .select('progress, remaining_time, movies(*)')
@@ -370,8 +422,12 @@ class SupabaseMediaService {
     required String profileId,
     required String movieId,
   }) async {
-    if (!isReady) return;
     try {
+      if (await _useNodeApi) {
+        await _apiService.deleteViewerWatchHistory(profileId, movieId);
+        return;
+      }
+      if (!isReady) return;
       await _client!
           .from('watch_history')
           .delete()
@@ -384,8 +440,12 @@ class SupabaseMediaService {
 
   /// Fetch saved Watchlist movies for the active profile.
   Future<List<Movie>> fetchWatchlist({required String profileId}) async {
-    if (!isReady) return [];
     try {
+      if (await _useNodeApi) {
+        final items = await _apiService.getViewerWatchlist(profileId);
+        return items.map((json) => _mapJsonToMovie(json)).toList();
+      }
+      if (!isReady) return [];
       final response = await _client!
           .from('watchlist')
           .select('added_at, movies(*)')
@@ -412,8 +472,16 @@ class SupabaseMediaService {
     required String profileId,
     required String movieId,
   }) async {
-    if (!isReady) return null;
     try {
+      if (await _useNodeApi) {
+        final history = await _apiService.getViewerWatchHistory(profileId);
+        final match = history.where((h) => h['id']?.toString() == movieId);
+        if (match.isNotEmpty) {
+          return (match.first['progress'] as num?)?.toDouble();
+        }
+        return null;
+      }
+      if (!isReady) return null;
       final row = await _client!
           .from('watch_history')
           .select('progress')

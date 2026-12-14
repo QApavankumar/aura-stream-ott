@@ -31,6 +31,12 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback onToggleScreenMode;
   final VoidCallback? onToggleSubtitles;
   final VoidCallback? onBack;
+  final double playbackSpeed;
+  final VoidCallback? onCycleSpeed;
+  final VoidCallback? onPreviousEpisode;
+  final VoidCallback? onNextEpisode;
+  final bool isFullscreen;
+  final VoidCallback? onToggleFullscreen;
 
   const PlayerControls({
     super.key,
@@ -58,6 +64,12 @@ class PlayerControls extends StatelessWidget {
     required this.onToggleScreenMode,
     this.onToggleSubtitles,
     this.onBack,
+    this.playbackSpeed = 1.0,
+    this.onCycleSpeed,
+    this.onPreviousEpisode,
+    this.onNextEpisode,
+    this.isFullscreen = false,
+    this.onToggleFullscreen,
   });
 
   @override
@@ -431,6 +443,18 @@ class PlayerControls extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
+        if (onPreviousEpisode != null) ...[
+          IconButton(
+            tooltip: 'Previous Episode',
+            onPressed: onPreviousEpisode,
+            icon: const Icon(
+              Icons.skip_previous_rounded,
+              color: PlayerTheme.textMain,
+              size: 32,
+            ),
+          ),
+          const SizedBox(width: 14),
+        ],
         // Quick Rewind -10s
         InkWell(
           onTap: onRewind10,
@@ -516,6 +540,18 @@ class PlayerControls extends StatelessWidget {
             ),
           ),
         ),
+        if (onNextEpisode != null) ...[
+          const SizedBox(width: 14),
+          IconButton(
+            tooltip: 'Next Episode',
+            onPressed: onNextEpisode,
+            icon: const Icon(
+              Icons.skip_next_rounded,
+              color: PlayerTheme.textMain,
+              size: 32,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -655,6 +691,37 @@ class PlayerControls extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
 
+                // Playback Speed Pill
+                if (onCycleSpeed != null) ...[
+                  Tooltip(
+                    message: 'Playback Speed',
+                    child: InkWell(
+                      onTap: onCycleSpeed,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        child: Text(
+                          '${playbackSpeed == playbackSpeed.roundToDouble() ? playbackSpeed.toStringAsFixed(0) : playbackSpeed}x',
+                          style: const TextStyle(
+                            color: PlayerTheme.textMain,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+
                 // Audio, Subtitles & Quality Full Drawer Button
                 IconButton(
                   tooltip: 'Audio & Subtitles & Quality Menu',
@@ -667,6 +734,23 @@ class PlayerControls extends StatelessWidget {
                   splashRadius: 20,
                 ),
                 const SizedBox(width: 4),
+
+                // Fullscreen Toggle
+                if (onToggleFullscreen != null) ...[
+                  IconButton(
+                    tooltip: isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
+                    onPressed: onToggleFullscreen,
+                    icon: Icon(
+                      isFullscreen
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
+                      color: PlayerTheme.textMain,
+                      size: 22,
+                    ),
+                    splashRadius: 20,
+                  ),
+                  const SizedBox(width: 4),
+                ],
 
                 // Screen mode toggle with visual indicator
                 Tooltip(

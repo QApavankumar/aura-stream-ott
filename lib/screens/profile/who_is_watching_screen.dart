@@ -10,8 +10,23 @@ import '../../widgets/dialogs/add_profile_dialog.dart';
 import '../../widgets/dialogs/kids_pin_dialog.dart';
 import 'widgets/profile_avatar_card.dart';
 
-class WhoIsWatchingScreen extends StatelessWidget {
+class WhoIsWatchingScreen extends StatefulWidget {
   const WhoIsWatchingScreen({super.key});
+
+  @override
+  State<WhoIsWatchingScreen> createState() => _WhoIsWatchingScreenState();
+}
+
+class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<ProfileProvider>().loadCloudProfiles();
+      }
+    });
+  }
 
   Future<void> _handleProfileSelection(
     BuildContext context,

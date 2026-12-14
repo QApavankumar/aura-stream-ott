@@ -16,6 +16,34 @@ import 'package:aura_stream/widgets/player/subtitle_overlay.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 
+/// Represents one playable item in a series/episode queue.
+class PlayerPlaylistEntry {
+  final String title;
+  final String subtitle;
+  final String videoUrl;
+  final String? thumbnailUrl;
+
+  const PlayerPlaylistEntry({
+    required this.title,
+    required this.subtitle,
+    required this.videoUrl,
+    this.thumbnailUrl,
+  });
+}
+
+/// Router payload for launching the player with episode playlist navigation.
+class PlayerLaunchArgs {
+  final String movieId;
+  final List<PlayerPlaylistEntry> playlist;
+  final int initialIndex;
+
+  const PlayerLaunchArgs({
+    required this.movieId,
+    required this.playlist,
+    this.initialIndex = 0,
+  });
+}
+
 /// Fullscreen Landscape Futuristic Video Player Screen
 /// Member 1 Video Player Module for OTT Streaming App
 class VideoPlayerScreen extends StatefulWidget {
@@ -24,6 +52,8 @@ class VideoPlayerScreen extends StatefulWidget {
   final String title;
   final String subtitle;
   final String? thumbnailUrl;
+  final List<PlayerPlaylistEntry> playlist;
+  final int initialPlaylistIndex;
 
   const VideoPlayerScreen({
     super.key,
@@ -33,6 +63,8 @@ class VideoPlayerScreen extends StatefulWidget {
     this.title = 'CHRONO HORIZON: VOID ODYSSEY',
     this.subtitle = 'S1 : E1 • Neural Frontier',
     this.thumbnailUrl,
+    this.playlist = const [],
+    this.initialPlaylistIndex = 0,
   }) : videoUrl = streamUrl ??
             videoUrl ??
             'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
@@ -59,7 +91,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   Duration _buffered = Duration.zero;
   double _volume = 1.0;
   bool _isMuted = false;
+  double _playbackSpeed = 1.0;
+  bool _isFullscreen = true;
   String? _errorMessage;
+
+  // Playlist & Resume State
+  late int _currentPlaylistIndex;
+  bool _didResumeFromHistory = false;
+  double? _savedResumeFraction;
+  Timer? _progressSyncTimer;
+  List<AudioTrack> _nativeAudioTracks = [];
+  List<SubtitleTrack> _nativeSubtitleTracks = [];
 
   // UI Control State
   bool _showControls = true;
@@ -91,9 +133,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   late final AnimationController _controlsFadeController;
   late final Animation<double> _controlsFadeAnimation;
 
+  String get _activeVideoUrl => widget.playlist.isNotEmpty
+      ? widget.playlist[_currentPlaylistIndex].videoUrl
+      : widget.videoUrl;
+
+  String get _activeTitle => widget.playlist.isNotEmpty
+      ? widget.playlist[_currentPlaylistIndex].title
+      : widget.title;
+
+  String get _activeSubtitle => widget.playlist.isNotEmpty
+      ? widget.playlist[_currentPlaylistIndex].subtitle
+      : widget.subtitle;
+
   @override
   void initState() {
     super.initState();
+    _currentPlaylistIndex = widget.playlist.isNotEmpty
+        ? widget.initialPlaylistIndex.clamp(0, widget.playlist.length - 1)
+        : 0;
 
     // 1. Lock screen to landscape & immersive mode
     _lockLandscapeAndImmersive();
@@ -109,11 +166,32 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       curve: Curves.easeInOut,
     );
 
-    // 3. Initialize MediaKit Player
+    // 3. Load saved watch_history progress, then initialize MediaKit Player
+    _loadSavedProgress();
     _initializePlayer();
 
-    // 4. Start Auto-Hide Timer
+    // 4. Periodic progress sync every 10s
+    _progressSyncTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (_isPlaying) _syncWatchProgress();
+    });
+
+    // 5. Start Auto-Hide Timer
     _startAutoHideTimer();
+  }
+
+  Future<void> _loadSavedProgress() async {
+    try {
+      final profile = context.read<ProfileProvider>().activeProfile;
+      final id = widget.movieId;
+      if (profile == null || id == null || id.isEmpty) return;
+      final saved = await SupabaseMediaService().fetchWatchProgress(
+        profileId: profile.id,
+        movieId: id,
+      );
+      if (saved != null && saved > 0.02 && saved < 0.95) {
+        _savedResumeFraction = saved;
+      }
+    } catch (_) {}
   }
 
   void _lockLandscapeAndImmersive() {
@@ -177,6 +255,36 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _duration = dur;
         });
+        if (!_didResumeFromHistory &&
+            _savedResumeFraction != null &&
+            dur.inSeconds > 10) {
+          _didResumeFromHistory = true;
+          final targetMs = (dur.inMilliseconds * _savedResumeFraction!).round();
+          _player.seek(Duration(milliseconds: targetMs));
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _player.stream.tracks.listen((tracks) {
+        if (!mounted) return;
+        _nativeAudioTracks = tracks.audio
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+        _nativeSubtitleTracks = tracks.subtitle
+            .where((t) => t.id != 'auto' && t.id != 'no')
+            .toList();
+      }),
+    );
+
+    _subscriptions.add(
+      _player.stream.completed.listen((completed) {
+        if (!mounted || !completed) return;
+        _syncWatchProgress();
+        if (widget.playlist.isNotEmpty &&
+            _currentPlaylistIndex + 1 < widget.playlist.length) {
+          _playPlaylistIndex(_currentPlaylistIndex + 1);
+        }
       }),
     );
 
@@ -222,13 +330,44 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     });
 
     try {
-      _player.open(Media(widget.videoUrl));
+      _player.open(Media(_activeVideoUrl));
     } catch (e) {
       setState(() {
         _errorMessage = 'Failed to load HLS stream: $e';
         _isBuffering = false;
       });
     }
+  }
+
+  void _playPlaylistIndex(int index) {
+    if (index < 0 || index >= widget.playlist.length) return;
+    _syncWatchProgress();
+    setState(() {
+      _currentPlaylistIndex = index;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+      _didResumeFromHistory = true;
+    });
+    _loadStream();
+  }
+
+  void _handleCycleSpeed() {
+    const speeds = [0.5, 1.0, 1.25, 1.5, 2.0];
+    final idx = speeds.indexOf(_playbackSpeed);
+    final next = speeds[(idx + 1) % speeds.length];
+    setState(() => _playbackSpeed = next);
+    _player.setRate(next);
+    _startAutoHideTimer();
+  }
+
+  void _handleToggleFullscreen() {
+    setState(() => _isFullscreen = !_isFullscreen);
+    if (_isFullscreen) {
+      _lockLandscapeAndImmersive();
+    } else {
+      _restoreOrientationsAndUI();
+    }
+    _startAutoHideTimer();
   }
 
   // Auto-Hide Controls
@@ -373,6 +512,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _applySubtitleSelection(SubtitleTrackOption sub) {
+    if (sub.id == 'off') {
+      _player.setSubtitleTrack(SubtitleTrack.no());
+    } else if (_nativeSubtitleTracks.isNotEmpty) {
+      final matched = _nativeSubtitleTracks.firstWhere(
+        (t) =>
+            (t.language ?? '').toLowerCase().contains(sub.id.toLowerCase()) ||
+            (t.title ?? '').toLowerCase().contains(sub.label.toLowerCase()),
+        orElse: () => _nativeSubtitleTracks.first,
+      );
+      _player.setSubtitleTrack(matched);
+    }
+
     setState(() {
       _selectedSubtitle = sub;
       _subtitleToastMessage =
@@ -414,6 +565,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   @override
   void dispose() {
+    _progressSyncTimer?.cancel();
     _syncWatchProgress();
     _cancelAutoHideTimer();
     _subtitleToastTimer?.cancel();
@@ -539,12 +691,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 buffered: _buffered,
                 volume: _volume,
                 isMuted: _isMuted,
-                title: widget.title,
-                subtitle: widget.subtitle,
+                title: _activeTitle,
+                subtitle: _activeSubtitle,
                 selectedAudio: _selectedAudio,
                 selectedSubtitle: _selectedSubtitle,
                 selectedQuality: _selectedQuality,
                 screenMode: _screenMode,
+                playbackSpeed: _playbackSpeed,
+                onCycleSpeed: _handleCycleSpeed,
+                isFullscreen: _isFullscreen,
+                onToggleFullscreen: _handleToggleFullscreen,
+                onPreviousEpisode: widget.playlist.isNotEmpty &&
+                        _currentPlaylistIndex > 0
+                    ? () => _playPlaylistIndex(_currentPlaylistIndex - 1)
+                    : null,
+                onNextEpisode: widget.playlist.isNotEmpty &&
+                        _currentPlaylistIndex + 1 < widget.playlist.length
+                    ? () => _playPlaylistIndex(_currentPlaylistIndex + 1)
+                    : null,
                 onPlayPause: _handlePlayPause,
                 onRewind10: _handleRewind10,
                 onForward10: _handleForward10,
@@ -573,6 +737,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               selectedSubtitle: _selectedSubtitle,
               selectedQuality: _selectedQuality,
               onAudioSelected: (audio) {
+                if (_nativeAudioTracks.isNotEmpty) {
+                  final matched = _nativeAudioTracks.firstWhere(
+                    (t) => (t.language ?? '')
+                        .toLowerCase()
+                        .contains(audio.id.toLowerCase()),
+                    orElse: () => _nativeAudioTracks.first,
+                  );
+                  _player.setAudioTrack(matched);
+                }
                 setState(() {
                   _selectedAudio = audio;
                 });

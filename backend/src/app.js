@@ -4,6 +4,7 @@ const helmet = require('helmet');
 const env = require('./config/env');
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
+const viewerRoutes = require('./routes/viewerRoutes');
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.get('/health', (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/viewer', viewerRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: 'Endpoint not found.' });

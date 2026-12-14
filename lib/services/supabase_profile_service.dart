@@ -1,20 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/user_profile.dart';
+import 'auth_api_service.dart';
 import 'supabase_service.dart';
 
+/// Unified Profile Service supporting both:
+/// 1) Node.js Backend Users (`public.users` via `/api/viewer/profiles`)
+/// 2) Supabase Auth Users (`auth.users` via `profiles` table)
 class SupabaseProfileService {
   final SupabaseService _service = SupabaseService.instance;
+  final AuthApiService _apiService = AuthApiService();
 
   SupabaseClient? get _client => _service.client;
 
   bool get isReady => _service.isReady && _client != null;
 
-  /// Fetch all profiles belonging to the current authenticated user.
-  Future<List<UserProfile>> fetchProfiles() async {
-    if (!isReady) return [];
+  Future<bool> get _useNodeApi async => _apiService.hasNodeSession();
 
+  Future<List<UserProfile>> fetchProfiles() async {
     try {
+      if (await _useNodeApi) {
+        final rows = await _apiService.getViewerProfiles();
+        return rows.map(_mapJsonToProfile).toList();
+      }
+
+      if (!isReady) return [];
       final userId = _client!.auth.currentUser?.id;
       if (userId == null) return [];
 
@@ -25,27 +35,26 @@ class SupabaseProfileService {
           .order('created_at', ascending: true);
 
       final List<dynamic> data = response as List<dynamic>;
-
       if (data.isEmpty) {
-        // If this is a newly registered user with no profiles, seed the primary profile
         final primaryProfile = await createProfile(
-          name: 'Alex R.',
+          name: 'Main Profile',
           avatarIcon: 'person',
-          themeColor: const Color(0xFF00F2FE),
+          themeColor: const Color(0xFFFFFFFF),
           isPrimary: true,
           contentRating: '4K Ultra HD • All Access',
         );
         return primaryProfile != null ? [primaryProfile] : [];
       }
 
-      return data.map((json) => _mapJsonToProfile(json)).toList();
+      return data
+          .map((json) => _mapJsonToProfile(json as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       debugPrint('[SupabaseProfileService] fetchProfiles error: $e');
       return [];
     }
   }
 
-  /// Create a new viewer profile in Supabase.
   Future<UserProfile?> createProfile({
     required String name,
     required String avatarIcon,
@@ -55,13 +64,25 @@ class SupabaseProfileService {
     String contentRating = '4K Ultra HD • All Access',
     String? kidsPin,
   }) async {
-    if (!isReady) return null;
+    final hexColor =
+        '#${themeColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
 
     try {
+      if (await _useNodeApi) {
+        final created = await _apiService.createViewerProfile(
+          name: name.trim(),
+          avatarIcon: avatarIcon,
+          themeColorHex: hexColor,
+          isKids: isKids,
+          contentRating: contentRating,
+          kidsPin: kidsPin,
+        );
+        return created != null ? _mapJsonToProfile(created) : null;
+      }
+
+      if (!isReady) return null;
       final userId = _client!.auth.currentUser?.id;
       if (userId == null) return null;
-
-      final hexColor = '#${themeColor.value.toRadixString(16).padLeft(8, '0').substring(2)}';
 
       final response = await _client!
           .from('profiles')
@@ -85,14 +106,16 @@ class SupabaseProfileService {
     }
   }
 
-  /// Update the Kids PIN on a profile.
   Future<bool> updateKidsPin({
     required String profileId,
     required String? newPin,
   }) async {
-    if (!isReady) return false;
-
     try {
+      if (await _useNodeApi) {
+        await _apiService.updateViewerProfilePin(profileId, newPin);
+        return true;
+      }
+      if (!isReady) return false;
       await _client!
           .from('profiles')
           .update({'kids_pin': newPin})
@@ -104,11 +127,13 @@ class SupabaseProfileService {
     }
   }
 
-  /// Delete a profile.
   Future<bool> deleteProfile(String profileId) async {
-    if (!isReady) return false;
-
     try {
+      if (await _useNodeApi) {
+        await _apiService.deleteViewerProfile(profileId);
+        return true;
+      }
+      if (!isReady) return false;
       await _client!.from('profiles').delete().eq('id', profileId);
       return true;
     } catch (e) {
@@ -118,13 +143,14 @@ class SupabaseProfileService {
   }
 
   UserProfile _mapJsonToProfile(Map<String, dynamic> json) {
-    Color parsedColor = const Color(0xFF00F2FE);
+    Color parsedColor = const Color(0xFFFFFFFF);
     final hexString = json['theme_color_hex'] as String?;
     if (hexString != null && hexString.startsWith('#')) {
       final buffer = StringBuffer();
       if (hexString.length == 7) buffer.write('ff');
       buffer.write(hexString.replaceFirst('#', ''));
-      parsedColor = Color(int.parse(buffer.toString(), radix: 16));
+      parsedColor =
+          Color(int.tryParse(buffer.toString(), radix: 16) ?? 0xFFFFFFFF);
     }
 
     return UserProfile(
@@ -132,8 +158,8 @@ class SupabaseProfileService {
       name: json['name'] as String? ?? 'Viewer',
       avatarIcon: json['avatar_icon'] as String? ?? 'person',
       themeColor: parsedColor,
-      isKids: json['is_kids'] as bool? ?? false,
-      isPrimary: json['is_primary'] as bool? ?? false,
+      isKids: json['is_kids'] == true,
+      isPrimary: json['is_primary'] == true,
       contentRating: json['content_rating'] as String? ?? '4K Ultra HD',
       kidsPin: json['kids_pin'] as String?,
     );

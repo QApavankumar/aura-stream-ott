@@ -1,0 +1,251 @@
+/**
+ * Integration tests for /api/viewer/* authenticated endpoints
+ * (Profiles, Kids PIN, Settings, Active Sessions, Subscriptions, Watchlist, Watch History)
+ */
+const { describe, it, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const request = require('supertest');
+
+const app = require('../src/app');
+const db = require('../src/config/db');
+const { signAccessToken, hashRefreshToken } = require('../src/utils/crypto');
+
+function createViewerMockPool() {
+  const userId = crypto.randomUUID();
+  const store = {
+    users: [
+      {
+        id: userId,
+        full_name: 'Viewer Test',
+        username: 'viewer_one',
+        email: 'viewer@aurastream.tv',
+        is_email_verified: true,
+        account_status: 'active',
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+    ],
+    profiles: [],
+    watchlist: [],
+    watch_history: [],
+    movies: [
+      { id: 'mov_1', title: 'Sita Ramam', year: '2022', rating: '8.6' },
+    ],
+    app_user_settings: [],
+    user_sessions: [
+      {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        refresh_token_hash: hashRefreshToken('tok_1'),
+        device_name: 'Chrome on Windows',
+        expires_at: new Date(Date.now() + 86400000),
+        revoked_at: null,
+        created_at: new Date(),
+      },
+    ],
+    subscriptions: [],
+  };
+
+  async function query(sql, params = []) {
+    const q = sql.replace(/\s+/g, ' ').trim();
+
+    if (q.includes('FROM public.users WHERE id = $1')) {
+      const rows = store.users.filter((u) => u.id === params[0]);
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.includes('FROM public.profiles WHERE app_user_id = $1')) {
+      const rows = store.profiles.filter((p) => p.app_user_id === params[0]);
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('SELECT count(*)::int AS total FROM public.profiles')) {
+      const total = store.profiles.filter((p) => p.app_user_id === params[0]).length;
+      return { rows: [{ total }], rowCount: 1 };
+    }
+
+    if (q.startsWith('INSERT INTO public.profiles')) {
+      const isPrimary = q.includes('TRUE');
+      const row = isPrimary
+        ? {
+            id: crypto.randomUUID(),
+            app_user_id: params[0],
+            name: params[1],
+            avatar_icon: 'person',
+            theme_color_hex: '#FFFFFF',
+            is_kids: false,
+            is_primary: true,
+            content_rating: '4K Ultra HD • All Access',
+            kids_pin: null,
+            created_at: new Date(),
+          }
+        : {
+            id: crypto.randomUUID(),
+            app_user_id: params[0],
+            name: params[1],
+            avatar_icon: params[2],
+            theme_color_hex: params[3],
+            is_kids: params[4],
+            is_primary: false,
+            content_rating: params[5],
+            kids_pin: params[6],
+            created_at: new Date(),
+          };
+      store.profiles.push(row);
+      return { rows: [row], rowCount: 1 };
+    }
+
+    if (q.startsWith('UPDATE public.profiles SET kids_pin = $1')) {
+      const row = store.profiles.find(
+        (p) => p.id === params[1] && p.app_user_id === params[2]
+      );
+      if (!row) return { rows: [], rowCount: 0 };
+      row.kids_pin = params[0];
+      return { rows: [{ id: row.id }], rowCount: 1 };
+    }
+
+    if (q.startsWith('DELETE FROM public.profiles')) {
+      const before = store.profiles.length;
+      store.profiles = store.profiles.filter(
+        (p) => !(p.id === params[0] && p.app_user_id === params[1] && !p.is_primary)
+      );
+      return { rows: [], rowCount: before - store.profiles.length };
+    }
+
+    if (q.includes('FROM public.app_user_settings WHERE user_id = $1')) {
+      const rows = store.app_user_settings.filter((s) => s.user_id === params[0]);
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('INSERT INTO public.app_user_settings')) {
+      const idx = store.app_user_settings.findIndex((s) => s.user_id === params[0]);
+      const row = {
+        user_id: params[0],
+        streaming_quality: params.length > 1 ? params[1] : 'Auto 4K HDR',
+        subtitle_language: params.length > 2 ? params[2] : 'Off',
+        spatial_audio: params.length > 3 ? params[3] : true,
+        hardware_acceleration: params.length > 4 ? params[4] : true,
+        auto_play_next: params.length > 5 ? params[5] : true,
+        auto_play_previews: params.length > 6 ? params[6] : false,
+        maturity_rating: params.length > 7 ? params[7] : '18+ (TV-MA)',
+      };
+      if (idx >= 0) store.app_user_settings[idx] = row;
+      else store.app_user_settings.push(row);
+      return { rows: [row], rowCount: 1 };
+    }
+
+    if (q.includes('FROM public.user_sessions WHERE user_id = $1')) {
+      const rows = store.user_sessions.filter(
+        (s) => s.user_id === params[0] && s.revoked_at === null && new Date(s.expires_at) > new Date()
+      );
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('UPDATE public.user_sessions SET revoked_at = NOW() WHERE id = $1')) {
+      const row = store.user_sessions.find((s) => s.id === params[0] && s.user_id === params[1]);
+      if (row) row.revoked_at = new Date();
+      return { rows: [], rowCount: row ? 1 : 0 };
+    }
+
+    if (q.includes('FROM public.subscriptions WHERE app_user_id = $1')) {
+      const rows = store.subscriptions.filter((s) => s.app_user_id === params[0]);
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('DELETE FROM public.subscriptions WHERE app_user_id = $1')) {
+      store.subscriptions = store.subscriptions.filter((s) => s.app_user_id !== params[0]);
+      return { rows: [], rowCount: 1 };
+    }
+
+    if (q.startsWith('INSERT INTO public.subscriptions')) {
+      const row = {
+        id: crypto.randomUUID(),
+        app_user_id: params[0],
+        plan: params[1],
+        status: params[2],
+        expires_at: params[3],
+        created_at: new Date(),
+      };
+      store.subscriptions.push(row);
+      return { rows: [row], rowCount: 1 };
+    }
+
+    throw new Error(`Unhandled SQL in viewer test mock: ${q}`);
+  }
+
+  return { store, query, connect: async () => ({ query, release: () => {} }) };
+}
+
+describe('Aura Stream Viewer Sync APIs (/api/viewer)', () => {
+  let mockPool;
+  let token;
+
+  beforeEach(() => {
+    mockPool = createViewerMockPool();
+    db.setPool(mockPool);
+    token = signAccessToken(mockPool.store.users[0]);
+  });
+
+  it('rejects unauthenticated requests to /api/viewer/profiles', async () => {
+    const res = await request(app).get('/api/viewer/profiles');
+    assert.equal(res.status, 401);
+  });
+
+  it('creates, updates Kids PIN, and deletes viewer profiles', async () => {
+    const firstList = await request(app)
+      .get('/api/viewer/profiles')
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(firstList.status, 200);
+    assert.equal(firstList.body.data.profiles.length, 1);
+
+    const created = await request(app)
+      .post('/api/viewer/profiles')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Kids Corner', isKids: true, kidsPin: '4321' });
+    assert.equal(created.status, 201);
+    const kidsId = created.body.data.profile.id;
+
+    const pinRes = await request(app)
+      .put(`/api/viewer/profiles/${kidsId}/pin`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ kidsPin: '9876' });
+    assert.equal(pinRes.status, 200);
+
+    const delRes = await request(app)
+      .delete(`/api/viewer/profiles/${kidsId}`)
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(delRes.status, 200);
+  });
+
+  it('persists streaming settings, lists/revokes sessions, and upgrades VIP subscription', async () => {
+    const settingsRes = await request(app)
+      .put('/api/viewer/settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        streaming_quality: '1080p FHD',
+        spatial_audio: false,
+        auto_play_next: false,
+      });
+    assert.equal(settingsRes.status, 200);
+    assert.equal(settingsRes.body.data.settings.streaming_quality, '1080p FHD');
+
+    const sessList = await request(app)
+      .get('/api/viewer/sessions')
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(sessList.status, 200);
+    assert.equal(sessList.body.data.sessions.length, 1);
+
+    const subFree = await request(app)
+      .get('/api/viewer/subscription')
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(subFree.body.data.subscription.isVip, false);
+
+    const subVip = await request(app)
+      .post('/api/viewer/subscription/upgrade')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'vip_annual' });
+    assert.equal(subVip.status, 200);
+    assert.equal(subVip.body.data.subscription.isVip, true);
+  });
+});

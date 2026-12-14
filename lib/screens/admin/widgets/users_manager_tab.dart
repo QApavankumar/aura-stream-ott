@@ -180,6 +180,62 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
     }
   }
 
+  Future<void> _toggleAccountStatus(Map<String, dynamic> user) async {
+    final userId = user['id'].toString();
+    final source = (user['source'] ?? 'supabase').toString();
+    final currentStatus = (user['account_status'] ?? 'active').toString();
+    final nextStatus = currentStatus == 'blocked' ? 'active' : 'blocked';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        title: Text(
+          nextStatus == 'blocked' ? 'Block Account?' : 'Activate Account?',
+          style: AppTypography.titleLarge,
+        ),
+        content: Text(
+          'Set "${user['email'] ?? user['identifier'] ?? userId}" account status to "$nextStatus"?',
+          style: AppTypography.bodyMedium,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: nextStatus == 'blocked'
+                  ? AppColors.error
+                  : AppColors.success,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(nextStatus == 'blocked' ? 'Block' : 'Activate'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await _admin.setUserAccountStatus(
+        userId: userId,
+        source: source,
+        status: nextStatus,
+      );
+      await _loadUsers();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Status update failed: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _users.where((u) {
@@ -260,6 +316,9 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                           final isVip =
                               u['subscription_status'] == 'active' &&
                                   u['subscription_plan'] != 'free';
+                          final isBlocked = u['account_status'] == 'blocked';
+                          final sourceLabel =
+                              (u['source'] ?? 'supabase').toString().toUpperCase();
 
                           return Container(
                             padding: const EdgeInsets.all(16),
@@ -267,9 +326,11 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                               color: AppColors.surfaceDark,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
-                                color: isAdmin
-                                    ? AppColors.noirWhite.withValues(alpha: 0.4)
-                                    : AppColors.glassBorder,
+                                color: isBlocked
+                                    ? AppColors.error.withValues(alpha: 0.5)
+                                    : isAdmin
+                                        ? AppColors.noirWhite.withValues(alpha: 0.4)
+                                        : AppColors.glassBorder,
                               ),
                             ),
                             child: Wrap(
@@ -291,7 +352,7 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Profiles: ${u['profile_count'] ?? 0} • Plays: ${u['watch_count'] ?? 0}',
+                                        '$sourceLabel • Profiles: ${u['profile_count'] ?? 0} • Plays: ${u['watch_count'] ?? 0}',
                                         style: AppTypography.bodySmall.copyWith(
                                           color: AppColors.textMuted,
                                         ),
@@ -299,8 +360,9 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                                     ],
                                   ),
                                 ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
                                   children: [
                                     _StatusPill(
                                       label: isAdmin ? 'ADMIN' : 'USER',
@@ -311,7 +373,6 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                                           ? AppColors.background
                                           : AppColors.textPrimary,
                                     ),
-                                    const SizedBox(width: 8),
                                     _StatusPill(
                                       label: isVip
                                           ? '${u['subscription_plan']}'.toUpperCase()
@@ -321,21 +382,37 @@ class _UsersManagerTabState extends State<UsersManagerTab> {
                                           : AppColors.cardSurface,
                                       textColor: AppColors.noirWhite,
                                     ),
+                                    if (isBlocked)
+                                      const _StatusPill(
+                                        label: 'BLOCKED',
+                                        color: AppColors.error,
+                                        textColor: AppColors.noirWhite,
+                                      ),
                                   ],
                                 ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
                                   children: [
                                     OutlinedButton(
                                       onPressed: () => _showVipDialog(u),
                                       child: const Text('VIP Plan'),
                                     ),
-                                    const SizedBox(width: 8),
                                     OutlinedButton(
                                       onPressed: () => _toggleAdminRole(u),
                                       child: Text(isAdmin
                                           ? 'Revoke Admin'
                                           : 'Make Admin'),
+                                    ),
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: isBlocked
+                                            ? AppColors.success
+                                            : AppColors.error,
+                                      ),
+                                      onPressed: () => _toggleAccountStatus(u),
+                                      child: Text(
+                                          isBlocked ? 'Unblock' : 'Block'),
                                     ),
                                   ],
                                 ),
