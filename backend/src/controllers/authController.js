@@ -415,13 +415,18 @@ async function resendSignupOtp(req, res, next) {
         [addMinutes(now, 30), pending.id]
       );
 
-      await client.query(
+      const otpInsert = await client.query(
         `INSERT INTO public.email_otps (email, otp_hash, purpose, expires_at)
-         VALUES ($1, $2, 'signup_verification', $3)`,
+         VALUES ($1, $2, 'signup_verification', $3)
+         RETURNING id`,
         [email, otpHash, addMinutes(now, env.otpExpiryMinutes)]
       );
 
-      return { status: 200, fullName: pending.full_name };
+      return {
+        status: 200,
+        fullName: pending.full_name,
+        otpId: otpInsert.rows[0].id,
+      };
     });
 
     if (outcome.status !== 200) {
@@ -432,11 +437,21 @@ async function resendSignupOtp(req, res, next) {
       });
     }
 
-    await sendSignupVerificationEmail({
-      to: email,
-      fullName: outcome.fullName,
-      otp,
-    });
+    try {
+      await sendSignupVerificationEmail({
+        to: email,
+        fullName: outcome.fullName,
+        otp,
+      });
+    } catch (mailErr) {
+      await query(`DELETE FROM public.email_otps WHERE id = $1`, [outcome.otpId]);
+      console.error('[auth.resendSignupOtp] Email delivery failed:', mailErr.message);
+      return res.status(502).json({
+        success: false,
+        message:
+          'Unable to deliver verification email from server. Please try again shortly or configure an HTTPS email provider (Resend/Brevo) on the backend.',
+      });
+    }
 
     return res.status(200).json({
       success: true,
@@ -725,13 +740,19 @@ async function forgotPassword(req, res, next) {
       const otpHash = hashOtp(email, 'password_reset', otp);
       const expiresAt = addMinutes(new Date(), env.otpExpiryMinutes);
 
-      await client.query(
+      const otpInsert = await client.query(
         `INSERT INTO public.email_otps (email, otp_hash, purpose, expires_at)
-         VALUES ($1, $2, 'password_reset', $3)`,
+         VALUES ($1, $2, 'password_reset', $3)
+         RETURNING id`,
         [email, otpHash, expiresAt]
       );
 
-      return { send: true, otp, fullName: user.full_name };
+      return {
+        send: true,
+        otp,
+        fullName: user.full_name,
+        otpId: otpInsert.rows[0].id,
+      };
     });
 
     if (outcome.cooldown) {
@@ -743,11 +764,21 @@ async function forgotPassword(req, res, next) {
     }
 
     if (outcome.send) {
-      await sendPasswordResetEmail({
-        to: email,
-        fullName: outcome.fullName,
-        otp: outcome.otp,
-      });
+      try {
+        await sendPasswordResetEmail({
+          to: email,
+          fullName: outcome.fullName,
+          otp: outcome.otp,
+        });
+      } catch (mailErr) {
+        await query(`DELETE FROM public.email_otps WHERE id = $1`, [outcome.otpId]);
+        console.error('[auth.forgotPassword] Email delivery failed:', mailErr.message);
+        return res.status(502).json({
+          success: false,
+          message:
+            'Unable to deliver password reset email from server. Please check backend email configuration and try again.',
+        });
+      }
     }
 
     return res.status(200).json({

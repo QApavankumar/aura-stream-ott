@@ -23,6 +23,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   static final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthProvider>().warmUpBackend();
+    });
+  }
+
+  @override
   void dispose() {
     _emailCtrl.dispose();
     super.dispose();

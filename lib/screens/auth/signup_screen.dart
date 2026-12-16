@@ -32,6 +32,14 @@ class _SignupScreenState extends State<SignupScreen> {
   static final RegExp _usernameRegex = RegExp(r'^[a-zA-Z0-9_]{3,30}$');
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AuthProvider>().warmUpBackend();
+    });
+  }
+
+  @override
   void dispose() {
     _fullNameCtrl.dispose();
     _usernameCtrl.dispose();

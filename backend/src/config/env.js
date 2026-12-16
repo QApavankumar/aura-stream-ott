@@ -34,6 +34,10 @@ const env = {
   smtpUser: process.env.SMTP_USER || '',
   smtpPass: process.env.SMTP_PASS || '',
   smtpFrom: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@aurastream.tv',
+
+  // Optional HTTPS email APIs (recommended for cloud hosts like Render Free that block/throttle SMTP ports)
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  brevoApiKey: process.env.BREVO_API_KEY || '',
 };
 
 module.exports = env;

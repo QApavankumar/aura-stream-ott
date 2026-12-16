@@ -32,6 +32,16 @@ class AuthApiService {
         _client = client ?? http.Client();
 
   String get _baseUrl => ApiConfig.authBaseUrl.replaceAll(RegExp(r'/$'), '');
+  static const Duration _requestTimeout = Duration(seconds: 45);
+
+  /// Fires a silent health ping so sleeping cloud backends (e.g. Render Free)
+  /// begin waking up while the user fills out auth forms.
+  Future<void> warmUpServer() async {
+    try {
+      final uri = Uri.parse('$_baseUrl/health');
+      await _client.get(uri).timeout(_requestTimeout);
+    } catch (_) {}
+  }
 
   Future<Map<String, dynamic>> _request(
     String method,
@@ -60,17 +70,17 @@ class AuthApiService {
         case 'GET':
           response = await _client
               .get(uri, headers: headers)
-              .timeout(const Duration(seconds: 15));
+              .timeout(_requestTimeout);
           break;
         case 'PUT':
           response = await _client
               .put(uri, headers: headers, body: encoded)
-              .timeout(const Duration(seconds: 15));
+              .timeout(_requestTimeout);
           break;
         default:
           response = await _client
               .post(uri, headers: headers, body: encoded)
-              .timeout(const Duration(seconds: 15));
+              .timeout(_requestTimeout);
           break;
       }
     } on TimeoutException {
@@ -131,7 +141,7 @@ class AuthApiService {
     };
     final res = await _client
         .delete(uri, headers: headers)
-        .timeout(const Duration(seconds: 15));
+        .timeout(_requestTimeout);
     if (res.statusCode == 401) {
       final refreshed = await tryRefreshSession();
       if (refreshed != null) return _deleteRequest(path);

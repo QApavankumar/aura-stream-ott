@@ -1,5 +1,10 @@
+const dns = require('node:dns');
 const nodemailer = require('nodemailer');
 const env = require('../config/env');
+
+if (typeof dns.setDefaultResultOrder === 'function') {
+  dns.setDefaultResultOrder('ipv4first');
+}
 
 let customTransport = null;
 
@@ -7,22 +12,132 @@ function setEmailTransport(transport) {
   customTransport = transport;
 }
 
-function getTransport() {
-  if (customTransport) return customTransport;
-  if (!env.smtpUser || !env.smtpPass) {
-    throw new Error(
-      'SMTP email service is not configured. Set SMTP_USER and SMTP_PASS in backend/.env.'
-    );
-  }
+function createSmtpTransport({ port, secure }) {
   return nodemailer.createTransport({
     host: env.smtpHost,
-    port: env.smtpPort,
-    secure: env.smtpSecure,
+    port,
+    secure,
+    requireTLS: !secure,
+    family: 4,
+    connectionTimeout: 7000,
+    greetingTimeout: 7000,
+    socketTimeout: 10000,
     auth: {
       user: env.smtpUser,
       pass: env.smtpPass,
     },
   });
+}
+
+function parseFromAddress(rawFrom) {
+  const match = String(rawFrom || '').match(/^(?:"?([^"]*)"?\s*)?<([^>]+)>$/);
+  if (match) {
+    return { name: (match[1] || env.appName).trim(), email: match[2].trim() };
+  }
+  return { name: env.appName, email: String(rawFrom || env.smtpUser).trim() };
+}
+
+async function sendViaResend(mailOptions) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: mailOptions.from,
+        to: [mailOptions.to],
+        subject: mailOptions.subject,
+        text: mailOptions.text,
+        html: mailOptions.html,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Resend API error (${res.status}): ${errText}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaBrevo(mailOptions) {
+  const sender = parseFromAddress(mailOptions.from);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': env.brevoApiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: mailOptions.to }],
+        subject: mailOptions.subject,
+        textContent: mailOptions.text,
+        htmlContent: mailOptions.html,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Brevo API error (${res.status}): ${errText}`);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function dispatchEmail(mailOptions) {
+  if (customTransport) {
+    await customTransport.sendMail(mailOptions);
+    return;
+  }
+
+  if (env.resendApiKey) {
+    await sendViaResend(mailOptions);
+    return;
+  }
+
+  if (env.brevoApiKey) {
+    await sendViaBrevo(mailOptions);
+    return;
+  }
+
+  if (!env.smtpUser || !env.smtpPass) {
+    throw new Error(
+      'Email service is not configured. Set RESEND_API_KEY, BREVO_API_KEY, or SMTP_USER/SMTP_PASS.'
+    );
+  }
+
+  try {
+    const primary = createSmtpTransport({
+      port: env.smtpPort,
+      secure: env.smtpSecure,
+    });
+    await primary.sendMail(mailOptions);
+  } catch (primaryErr) {
+    // Fallback between SSL port 465 and STARTTLS port 587 on cloud networks
+    const altPort = env.smtpPort === 465 ? 587 : 465;
+    const altSecure = altPort === 465;
+    try {
+      const fallback = createSmtpTransport({
+        port: altPort,
+        secure: altSecure,
+      });
+      await fallback.sendMail(mailOptions);
+    } catch (fallbackErr) {
+      throw new Error(
+        `SMTP failed on port ${env.smtpPort} (${primaryErr.message}) and port ${altPort} (${fallbackErr.message})`
+      );
+    }
+  }
 }
 
 function buildOtpHtml({ heading, intro, otp, expiryMinutes }) {
@@ -47,9 +162,8 @@ function buildOtpHtml({ heading, intro, otp, expiryMinutes }) {
 }
 
 async function sendSignupVerificationEmail({ to, fullName, otp }) {
-  const transporter = getTransport();
   const safeName = String(fullName || 'Streamer').replace(/[<>]/g, '');
-  await transporter.sendMail({
+  await dispatchEmail({
     from: env.smtpFrom,
     to,
     subject: `${env.appName} — Verify your email address`,
@@ -64,9 +178,8 @@ async function sendSignupVerificationEmail({ to, fullName, otp }) {
 }
 
 async function sendPasswordResetEmail({ to, fullName, otp }) {
-  const transporter = getTransport();
   const safeName = String(fullName || 'Streamer').replace(/[<>]/g, '');
-  await transporter.sendMail({
+  await dispatchEmail({
     from: env.smtpFrom,
     to,
     subject: `${env.appName} — Password reset code`,

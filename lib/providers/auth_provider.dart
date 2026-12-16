@@ -46,10 +46,15 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  void warmUpBackend() {
+    _apiService.warmUpServer();
+  }
+
   /// Restores persisted Node.js JWT/Refresh session from `flutter_secure_storage` on startup.
   Future<void> restoreSession() async {
     if (_sessionRestored) return;
     _sessionRestored = true;
+    _apiService.warmUpServer();
 
     try {
       final refresh = await _apiService.getRefreshToken();
