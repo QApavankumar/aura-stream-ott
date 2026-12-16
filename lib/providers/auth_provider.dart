@@ -2,11 +2,13 @@ import 'package:flutter/foundation.dart';
 import '../core/constants/app_constants.dart';
 import '../models/auth_state.dart';
 import '../services/auth_api_service.dart';
+import '../services/supabase_admin_service.dart';
 import '../services/supabase_auth_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   final SupabaseAuthService _authService = SupabaseAuthService();
   final AuthApiService _apiService = AuthApiService();
+  final SupabaseAdminService _adminService = SupabaseAdminService();
 
   AuthStatus _status = AuthStatus.unauthenticated;
   AuthUser? _currentUser;
@@ -17,6 +19,7 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   bool _sessionRestored = false;
   bool _isVip = false;
+  bool _isAdmin = false;
   String _subscriptionPlan = 'free';
   DateTime? _subscriptionExpiresAt;
 
@@ -30,6 +33,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _status == AuthStatus.authenticated;
   bool get isLiveBackend => _authService.isReady;
   bool get isVip => _isVip;
+  bool get isAdmin => _isAdmin;
   String get subscriptionPlan => _subscriptionPlan;
   DateTime? get subscriptionExpiresAt => _subscriptionExpiresAt;
 
@@ -57,6 +61,23 @@ class AuthProvider extends ChangeNotifier {
     _apiService.warmUpServer();
 
     try {
+      // Restore active Supabase session first (if admin logged in directly via Supabase Auth)
+      if (_authService.isReady && _authService.currentUser != null) {
+        final adminOk = await _adminService.isAdmin();
+        if (adminOk) {
+          final sbUser = _authService.currentUser!;
+          _currentUser = AuthUser(
+            id: sbUser.id,
+            identifier: sbUser.email ?? sbUser.phone ?? 'Admin',
+            isPhone: sbUser.phone != null,
+            email: sbUser.email,
+          );
+          _status = AuthStatus.authenticated;
+          _isAdmin = true;
+          notifyListeners();
+        }
+      }
+
       final refresh = await _apiService.getRefreshToken();
       if (refresh == null || refresh.isEmpty) return;
 
@@ -66,6 +87,9 @@ class AuthProvider extends ChangeNotifier {
           Map<String, dynamic>.from(refreshedData['user'] as Map),
         );
         _status = AuthStatus.authenticated;
+        if (_authService.isReady && _authService.currentUser != null) {
+          _isAdmin = await _adminService.isAdmin();
+        }
         await refreshSubscription();
         notifyListeners();
         return;
@@ -77,6 +101,9 @@ class AuthProvider extends ChangeNotifier {
       if (access != null && cachedUser != null) {
         _currentUser = AuthUser.fromApiJson(cachedUser);
         _status = AuthStatus.authenticated;
+        if (_authService.isReady && _authService.currentUser != null) {
+          _isAdmin = await _adminService.isAdmin();
+        }
         await refreshSubscription();
         notifyListeners();
       }
@@ -169,12 +196,15 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Signs in using Email OR Username + Password against Node.js backend.
+  /// Signs in using Email OR Username + Password against Node.js backend,
+  /// and automatically verifies Supabase Admin role (`user_roles.role = 'admin'`)
+  /// so administrator credentials open `/admin` directly from the main Login page.
   Future<bool> loginWithCredentials({
     required String identifier,
     required String password,
   }) async {
-    if (identifier.trim().isEmpty || password.isEmpty) {
+    final trimmed = identifier.trim();
+    if (trimmed.isEmpty || password.isEmpty) {
       _errorMessage = 'Please enter your email or username and password.';
       notifyListeners();
       return false;
@@ -182,11 +212,12 @@ class AuthProvider extends ChangeNotifier {
 
     _isLoading = true;
     _errorMessage = null;
+    _isAdmin = false;
     notifyListeners();
 
     try {
       final res = await _apiService.login(
-        identifier: identifier.trim(),
+        identifier: trimmed,
         password: password,
       );
       final data = res['data'] as Map<String, dynamic>?;
@@ -196,11 +227,57 @@ class AuthProvider extends ChangeNotifier {
         );
       }
       _status = AuthStatus.authenticated;
+
+      // Sync Supabase Auth session silently when credentials match so admins
+      // authenticated by username or email unlock protected Admin RPCs seamlessly.
+      final resolvedEmail = _currentUser?.email ?? (trimmed.contains('@') ? trimmed : null);
+      if (_authService.isReady && resolvedEmail != null && resolvedEmail.isNotEmpty) {
+        try {
+          await _authService.signInWithPassword(
+            email: resolvedEmail,
+            password: password,
+          );
+          _isAdmin = await _adminService.isAdmin();
+        } catch (_) {
+          // Regular viewers registered only in Node.js do not need a Supabase Auth row.
+        }
+      }
+
       _isLoading = false;
       await refreshSubscription();
       notifyListeners();
       return true;
     } catch (e) {
+      // Allow dedicated Supabase Administrator accounts (`user_roles.role = 'admin'`)
+      // to sign in directly from the unified login screen.
+      if (_authService.isReady && trimmed.contains('@')) {
+        try {
+          final sbRes = await _authService.signInWithPassword(
+            email: trimmed,
+            password: password,
+          );
+          if (sbRes?.user != null) {
+            final adminOk = await _adminService.isAdmin();
+            if (adminOk) {
+              _currentUser = AuthUser(
+                id: sbRes!.user!.id,
+                identifier: sbRes.user!.email ?? trimmed,
+                isPhone: false,
+                email: sbRes.user!.email,
+              );
+              _status = AuthStatus.authenticated;
+              _isAdmin = true;
+              _isLoading = false;
+              notifyListeners();
+              return true;
+            }
+            // Non-admin accounts must still pass standard Node.js auth rules.
+            await _authService.signOut();
+          }
+        } catch (_) {}
+      }
+
+      _isAdmin = false;
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
       _isLoading = false;
       notifyListeners();
@@ -430,6 +507,7 @@ class AuthProvider extends ChangeNotifier {
           email: response.user!.email,
         );
         _status = AuthStatus.authenticated;
+        _isAdmin = await _adminService.isAdmin();
         _isLoading = false;
         notifyListeners();
         return true;
@@ -459,6 +537,7 @@ class AuthProvider extends ChangeNotifier {
     _pendingResetToken = null;
     _errorMessage = null;
     _isVip = false;
+    _isAdmin = false;
     _subscriptionPlan = 'free';
     _subscriptionExpiresAt = null;
     notifyListeners();
@@ -507,6 +586,7 @@ class AuthProvider extends ChangeNotifier {
     _pendingResetToken = null;
     _errorMessage = null;
     _isVip = false;
+    _isAdmin = false;
     _subscriptionPlan = 'free';
     _subscriptionExpiresAt = null;
     notifyListeners();

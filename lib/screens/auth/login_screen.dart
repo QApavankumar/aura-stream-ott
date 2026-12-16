@@ -63,7 +63,11 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
       if (ok && mounted) {
-        context.go(RouteNames.whoIsWatching);
+        if (auth.isAdmin) {
+          context.go(RouteNames.admin);
+        } else {
+          context.go(RouteNames.whoIsWatching);
+        }
       }
       return;
     }

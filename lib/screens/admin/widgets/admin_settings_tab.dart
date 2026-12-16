@@ -241,7 +241,11 @@ class _AdminSettingsTabState extends State<AdminSettingsTab> {
               ),
               onPressed: () async {
                 await auth.logout();
-                widget.onSignedOut();
+                if (context.mounted) {
+                  context.go(RouteNames.login);
+                } else {
+                  widget.onSignedOut();
+                }
               },
               icon: const Icon(Icons.logout_rounded, size: 18),
               label: const Text('Sign Out of Admin Session'),

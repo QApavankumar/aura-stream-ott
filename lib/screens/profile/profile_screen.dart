@@ -658,13 +658,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(
-                    label: 'Admin Portal',
-                    icon: Icons.admin_panel_settings_rounded,
-                    isSecondary: true,
-                    onPressed: () => context.push(RouteNames.admin),
-                  ),
-                  const SizedBox(height: 12),
-                  AuraGlowButton(
                     label: 'Sign Out All Devices',
                     icon: Icons.devices_other_rounded,
                     isSecondary: true,

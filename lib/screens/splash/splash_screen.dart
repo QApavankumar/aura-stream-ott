@@ -41,7 +41,9 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
 
     if (auth.isAuthenticated) {
-      if (profile.activeProfile != null) {
+      if (auth.isAdmin) {
+        context.go(RouteNames.admin);
+      } else if (profile.activeProfile != null) {
         context.go(RouteNames.home);
       } else {
         context.go(RouteNames.whoIsWatching);

@@ -251,8 +251,9 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                     IconButton(
                       tooltip: 'Sign Out',
                       onPressed: () async {
-                        auth.logout();
-                        await _verifyAdminAccess();
+                        await auth.logout();
+                        if (!mounted) return;
+                        context.go(RouteNames.login);
                       },
                       icon: const Icon(Icons.logout_rounded,
                           color: AppColors.error, size: 20),
