@@ -59,10 +59,12 @@ class FloatingFrostedDock extends StatelessWidget {
                     final item = items[index];
                     final isSelected = index == currentIndex;
 
-                    return _DockTabButton(
-                      item: item,
-                      isSelected: isSelected,
-                      onTap: () => onTabSelected(index),
+                    return Expanded(
+                      child: _DockTabButton(
+                        item: item,
+                        isSelected: isSelected,
+                        onTap: () => onTabSelected(index),
+                      ),
                     );
                   }),
                 ),
@@ -96,8 +98,8 @@ class _DockTabButton extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.symmetric(
-            horizontal: isSelected ? 14 : 10,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 4,
             vertical: 6,
           ),
           decoration: BoxDecoration(
@@ -118,14 +120,18 @@ class _DockTabButton extends StatelessWidget {
                     : AppColors.textMuted,
               ),
               const SizedBox(height: 3),
-              Text(
-                item.label,
-                style: AppTypography.dockLabel.copyWith(
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  color: isSelected
-                      ? AppColors.noirWhite
-                      : AppColors.textMuted,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  style: AppTypography.dockLabel.copyWith(
+                    fontSize: 10,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                    color: isSelected
+                        ? AppColors.noirWhite
+                        : AppColors.textMuted,
+                  ),
                 ),
               ),
             ],

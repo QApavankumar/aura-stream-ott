@@ -17,7 +17,7 @@ import '../../widgets/feed/media_carousel_section.dart';
 import '../../widgets/feed/modern_top_app_bar.dart';
 import '../details/movie_detail_screen.dart';
 
-/// Shared notifier allowing Desktop navbar (`Home | Originals | Cinema`) to filter Home feed.
+/// Shared notifier allowing Desktop navbar (`Home | Cinema`) to filter Home feed.
 final ValueNotifier<String> homeFeedFilterNotifier = ValueNotifier<String>('Home');
 
 /// Minimal Cinema Noir Responsive Home Screen Feed for Aura Stream.
@@ -175,12 +175,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
               g.toLowerCase().contains('kids') ||
               g.toLowerCase().contains('animation')));
     }
-    if (activePill == 'Originals') {
-      list = list.where((m) =>
-          m.isVip ||
-          (m.badge ?? '').toLowerCase().contains('original') ||
-          m.genres.any((g) => g.toLowerCase().contains('original')));
-    } else if (activePill == 'Cinema') {
+    if (activePill == 'Cinema') {
       list = list.where((m) =>
           m.isPopular4k ||
           m.genres.any((g) =>

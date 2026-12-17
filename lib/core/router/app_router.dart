@@ -19,6 +19,7 @@ import '../../screens/details/movie_detail_screen.dart';
 import '../../screens/player/video_player_screen.dart';
 import '../../models/media_item.dart';
 import '../../screens/explore/live_tv_screen.dart';
+import '../../screens/search/search_screen.dart';
 import '../../screens/placeholders/downloads_screen.dart';
 import '../../screens/admin/admin_portal_screen.dart';
 
@@ -27,6 +28,8 @@ final GlobalKey<NavigatorState> rootNavigatorKey =
     GlobalKey<NavigatorState>(debugLabel: 'rootNav');
 final GlobalKey<NavigatorState> shellHomeKey =
     GlobalKey<NavigatorState>(debugLabel: 'shellHome');
+final GlobalKey<NavigatorState> shellSearchKey =
+    GlobalKey<NavigatorState>(debugLabel: 'shellSearch');
 final GlobalKey<NavigatorState> shellExploreKey =
     GlobalKey<NavigatorState>(debugLabel: 'shellExplore');
 final GlobalKey<NavigatorState> shellDownloadsKey =
@@ -208,7 +211,18 @@ class AppRouter {
             ],
           ),
 
-          // Branch 1: Live TV & Channels (Explore Tab)
+          // Branch 1: Catalog Search Tab
+          StatefulShellBranch(
+            navigatorKey: shellSearchKey,
+            routes: [
+              GoRoute(
+                path: RouteNames.search,
+                builder: (context, state) => const SearchScreen(),
+              ),
+            ],
+          ),
+
+          // Branch 2: Live TV & Channels (Sports / Explore Tab)
           StatefulShellBranch(
             navigatorKey: shellExploreKey,
             routes: [
@@ -219,7 +233,7 @@ class AppRouter {
             ],
           ),
 
-          // Branch 2: Downloads Tab
+          // Branch 3: Downloads / Library Tab
           StatefulShellBranch(
             navigatorKey: shellDownloadsKey,
             routes: [
@@ -230,7 +244,7 @@ class AppRouter {
             ],
           ),
 
-          // Branch 3: Profile & Settings Tab
+          // Branch 4: Profile & Settings Tab
           StatefulShellBranch(
             navigatorKey: shellProfileKey,
             routes: [
