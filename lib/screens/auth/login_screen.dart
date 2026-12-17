@@ -9,7 +9,6 @@ import '../../providers/auth_provider.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import '../../widgets/common/aura_logo.dart';
 import '../../widgets/common/aura_text_field.dart';
-import 'widgets/social_login_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -21,7 +20,6 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _identifierController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  bool _isPhoneMode = false;
   bool _obscurePassword = true;
 
   static const String _backdropUrl =
@@ -42,39 +40,21 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _switchMode(bool isPhone) {
-    if (_isPhoneMode == isPhone) return;
-    setState(() {
-      _isPhoneMode = isPhone;
-      _identifierController.clear();
-      _passwordController.clear();
-    });
-    context.read<AuthProvider>().clearError();
-  }
-
-  Future<void> _handleSendOtp() async {
+  Future<void> _handleSignIn() async {
     final auth = context.read<AuthProvider>();
     if (auth.isLoading) return;
 
     final input = _identifierController.text.trim();
-    if (!_isPhoneMode) {
-      final ok = await auth.loginWithCredentials(
-        identifier: input,
-        password: _passwordController.text,
-      );
-      if (ok && mounted) {
-        if (auth.isAdmin) {
-          context.go(RouteNames.admin);
-        } else {
-          context.go(RouteNames.whoIsWatching);
-        }
-      }
-      return;
-    }
-
-    final ok = await auth.sendOtp(input, isPhone: true);
+    final ok = await auth.loginWithCredentials(
+      identifier: input,
+      password: _passwordController.text,
+    );
     if (ok && mounted) {
-      context.push('${RouteNames.login}/verify');
+      if (auth.isAdmin) {
+        context.go(RouteNames.admin);
+      } else {
+        context.go(RouteNames.whoIsWatching);
+      }
     }
   }
 
@@ -84,17 +64,6 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) {
       context.go(RouteNames.whoIsWatching);
     }
-  }
-
-  void _handleOAuthUnavailable(String providerName) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.surfaceDark,
-        content: Text(
-          '$providerName OAuth is not configured yet. Sign in with Email/Username, OTP, or Guest below.',
-        ),
-      ),
-    );
   }
 
   @override
@@ -197,100 +166,59 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 24),
 
-                // Email / Phone Segmented Toggle
-                Container(
-                  height: 44,
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.glassBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _SegmentTab(
-                          label: 'Email',
-                          isSelected: !_isPhoneMode,
-                          onTap: () => _switchMode(false),
-                        ),
-                      ),
-                      Expanded(
-                        child: _SegmentTab(
-                          label: 'Phone',
-                          isSelected: _isPhoneMode,
-                          onTap: () => _switchMode(true),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-
                 AuraTextField(
                   controller: _identifierController,
-                  labelText:
-                      _isPhoneMode ? 'Mobile Number' : 'Email or Username',
-                  hintText:
-                      _isPhoneMode ? '+1 (555) 234-5678' : 'alex@cinema.io',
-                  prefixIcon:
-                      _isPhoneMode ? Icons.phone_outlined : Icons.mail_outline,
-                  keyboardType: _isPhoneMode
-                      ? TextInputType.phone
-                      : TextInputType.emailAddress,
-                  errorText: _isPhoneMode ? auth.errorMessage : null,
+                  labelText: 'Email or Username',
+                  hintText: 'alex@cinema.io',
+                  prefixIcon: Icons.mail_outline,
+                  keyboardType: TextInputType.emailAddress,
                   onChanged: (_) {
                     if (auth.errorMessage != null) auth.clearError();
                   },
-                  onSubmitted: (_) {
-                    if (_isPhoneMode) _handleSendOtp();
-                  },
                 ),
-                if (!_isPhoneMode) ...[
-                  const SizedBox(height: 14),
-                  AuraTextField(
-                    controller: _passwordController,
-                    labelText: 'Password',
-                    hintText: 'Enter your password',
-                    prefixIcon: Icons.lock_outline_rounded,
-                    obscureText: _obscurePassword,
-                    suffix: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        color: AppColors.textMuted,
-                        size: 20,
-                      ),
-                      onPressed: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
+                const SizedBox(height: 14),
+                AuraTextField(
+                  controller: _passwordController,
+                  labelText: 'Password',
+                  hintText: 'Enter your password',
+                  prefixIcon: Icons.lock_outline_rounded,
+                  obscureText: _obscurePassword,
+                  suffix: IconButton(
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: AppColors.textMuted,
+                      size: 20,
                     ),
-                    errorText: auth.errorMessage,
-                    onChanged: (_) {
-                      if (auth.errorMessage != null) auth.clearError();
-                    },
-                    onSubmitted: (_) => _handleSendOtp(),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
                   ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: () => context.push(RouteNames.forgotPassword),
-                      child: Text(
-                        'Forgot Password?',
-                        style: AppTypography.bodySmall.copyWith(
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  errorText: auth.errorMessage,
+                  onChanged: (_) {
+                    if (auth.errorMessage != null) auth.clearError();
+                  },
+                  onSubmitted: (_) => _handleSignIn(),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => context.push(RouteNames.forgotPassword),
+                    child: Text(
+                      'Forgot Password?',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                ],
+                ),
                 const SizedBox(height: 16),
 
                 AuraGlowButton(
-                  label: _isPhoneMode ? 'Continue' : 'Sign In',
+                  label: 'Sign In',
                   isLoading: auth.isLoading,
-                  onPressed: _handleSendOtp,
+                  onPressed: _handleSignIn,
                   width: double.infinity,
                 ),
                 const SizedBox(height: 20),
@@ -314,28 +242,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-
-                Row(
-                  children: [
-                    Expanded(
-                      child: SocialLoginButton(
-                        icon: Icons.apple_rounded,
-                        label: 'Apple',
-                        onTap: () => _handleOAuthUnavailable('Apple'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SocialLoginButton(
-                        icon: Icons.g_mobiledata_rounded,
-                        label: 'Google',
-                        onTap: () => _handleOAuthUnavailable('Google'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 12),
 
                 TextButton.icon(
                   onPressed: auth.isLoading ? null : _handleGuestLogin,
@@ -481,42 +388,6 @@ class _ConnectionStatusPill extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SegmentTab extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _SegmentTab({
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(9),
-          color: isSelected ? AppColors.noirWhite : Colors.transparent,
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: AppTypography.dockLabel.copyWith(
-              fontSize: 12.5,
-              color: isSelected ? AppColors.background : AppColors.textSecondary,
-              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
       ),
     );
   }
