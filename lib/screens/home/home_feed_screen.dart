@@ -10,6 +10,7 @@ import '../../models/media_item.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
+import '../../widgets/common/cinema_image.dart';
 import '../../widgets/common/noir_states.dart';
 import '../../widgets/common/responsive_hero_artwork.dart';
 import '../../widgets/dialogs/vip_upgrade_dialog.dart';
@@ -52,6 +53,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   final PageController _heroPageCtrl = PageController();
 
   StreamSubscription? _moviesSubscription;
+  Timer? _heroAutoTimer;
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -126,6 +128,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
         if (_heroIndex >= _heroMovies.length) _heroIndex = 0;
         _isLoading = false;
       });
+      _startHeroAutoScroll();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -135,8 +138,36 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
     }
   }
 
+  void _startHeroAutoScroll() {
+    _heroAutoTimer?.cancel();
+    if (_heroMovies.length <= 1) return;
+    _heroAutoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_heroPageCtrl.hasClients || _heroMovies.length <= 1) {
+        return;
+      }
+      final nextIndex = (_heroIndex + 1) % _heroMovies.length;
+      _heroPageCtrl.animateToPage(
+        nextIndex,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
+
+  void _jumpToHeroSlide(int index, int count) {
+    if (count <= 1 || !_heroPageCtrl.hasClients) return;
+    final target = ((index % count) + count) % count;
+    _heroPageCtrl.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+    _startHeroAutoScroll();
+  }
+
   @override
   void dispose() {
+    _heroAutoTimer?.cancel();
     homeFeedFilterNotifier.removeListener(_onFilterChanged);
     _moviesSubscription?.cancel();
     _heroPageCtrl.dispose();
@@ -429,13 +460,17 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                     PageView.builder(
                       controller: _heroPageCtrl,
                       itemCount: heroSlides.length,
-                      onPageChanged: (i) => setState(() => _heroIndex = i),
+                      onPageChanged: (i) {
+                        setState(() => _heroIndex = i);
+                        _startHeroAutoScroll();
+                      },
                       itemBuilder: (context, idx) {
                         final movie = heroSlides[idx];
                         return _HeroSlideView(
                           movie: movie,
                           isMobile: isMobile,
                           hPad: hPad,
+                          hasThumbStrip: heroSlides.length > 1,
                           isInWatchlist: _watchlistIds.contains(movie.id),
                           onPlay: () => _playMovie(movie),
                           onInfo: () => _openDetails(movie),
@@ -444,78 +479,32 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                       },
                     ),
 
-                    // Slide Indicator Dots
+                    // Compact Bottom-Right Hero Thumbnail Carousel Strip (`< [thumbs] >`)
                     if (heroSlides.length > 1)
                       Positioned(
-                        right: hPad,
-                        bottom: 24,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: List.generate(heroSlides.length, (i) {
-                            final active = i == _heroIndex;
-                            return GestureDetector(
-                              onTap: () => _heroPageCtrl.animateToPage(
-                                i,
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeOut,
+                        left: 0,
+                        right: 0,
+                        bottom: isMobile ? 12 : 20,
+                        child: MaxContentWidth(
+                          child: Align(
+                            alignment: Alignment.bottomRight,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: hPad),
+                              child: _HeroThumbnailStrip(
+                                slides: heroSlides,
+                                activeIndex: _heroIndex,
+                                screenWidth: width,
+                                onSelectIndex: (idx) =>
+                                    _jumpToHeroSlide(idx, heroSlides.length),
+                                onPrev: () => _jumpToHeroSlide(
+                                    _heroIndex - 1, heroSlides.length),
+                                onNext: () => _jumpToHeroSlide(
+                                    _heroIndex + 1, heroSlides.length),
                               ),
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                width: active ? 22 : 7,
-                                height: 7,
-                                margin: const EdgeInsets.only(left: 6),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? AppColors.noirWhite
-                                      : Colors.white.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-
-                    // Desktop Left/Right Hero Arrows
-                    if (!isMobile && heroSlides.length > 1) ...[
-                      Positioned(
-                        left: 14,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _HeroArrowButton(
-                            icon: Icons.chevron_left_rounded,
-                            onTap: () {
-                              final prev = (_heroIndex - 1 + heroSlides.length) %
-                                  heroSlides.length;
-                              _heroPageCtrl.animateToPage(
-                                prev,
-                                duration: const Duration(milliseconds: 350),
-                                curve: Curves.easeOutCubic,
-                              );
-                            },
+                            ),
                           ),
                         ),
                       ),
-                      Positioned(
-                        right: 14,
-                        top: 0,
-                        bottom: 0,
-                        child: Center(
-                          child: _HeroArrowButton(
-                            icon: Icons.chevron_right_rounded,
-                            onTap: () {
-                              final next = (_heroIndex + 1) % heroSlides.length;
-                              _heroPageCtrl.animateToPage(
-                                next,
-                                duration: const Duration(milliseconds: 350),
-                                curve: Curves.easeOutCubic,
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -592,6 +581,7 @@ class _HeroSlideView extends StatelessWidget {
   final Movie movie;
   final bool isMobile;
   final double hPad;
+  final bool hasThumbStrip;
   final bool isInWatchlist;
   final VoidCallback onPlay;
   final VoidCallback onInfo;
@@ -601,6 +591,7 @@ class _HeroSlideView extends StatelessWidget {
     required this.movie,
     required this.isMobile,
     required this.hPad,
+    required this.hasThumbStrip,
     required this.isInWatchlist,
     required this.onPlay,
     required this.onInfo,
@@ -609,6 +600,11 @@ class _HeroSlideView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final contentMaxWidth = isMobile
+        ? double.infinity
+        : (width < 1024 ? 420.0 : 600.0);
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -617,10 +613,15 @@ class _HeroSlideView extends StatelessWidget {
           child: Align(
             alignment: Alignment.bottomLeft,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(hPad, 20, hPad, 26),
+              padding: EdgeInsets.fromLTRB(
+                hPad,
+                20,
+                hPad,
+                isMobile && hasThumbStrip ? 52 : 26,
+              ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: isMobile ? double.infinity : 640,
+                  maxWidth: contentMaxWidth,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -786,25 +787,201 @@ class _HeroSlideView extends StatelessWidget {
   }
 }
 
-class _HeroArrowButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onTap;
+class _HeroThumbnailStrip extends StatefulWidget {
+  final List<Movie> slides;
+  final int activeIndex;
+  final double screenWidth;
+  final ValueChanged<int> onSelectIndex;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
 
-  const _HeroArrowButton({required this.icon, required this.onTap});
+  const _HeroThumbnailStrip({
+    required this.slides,
+    required this.activeIndex,
+    required this.screenWidth,
+    required this.onSelectIndex,
+    required this.onPrev,
+    required this.onNext,
+  });
+
+  @override
+  State<_HeroThumbnailStrip> createState() => _HeroThumbnailStripState();
+}
+
+class _HeroThumbnailStripState extends State<_HeroThumbnailStrip> {
+  final ScrollController _scrollCtrl = ScrollController();
+
+  double get _thumbWidth {
+    if (widget.screenWidth >= 1024) return 68;
+    if (widget.screenWidth >= 768) return 54;
+    return 44;
+  }
+
+  double get _thumbHeight {
+    if (widget.screenWidth >= 1024) return 40;
+    if (widget.screenWidth >= 768) return 32;
+    return 26;
+  }
+
+  double get _gap => widget.screenWidth >= 768 ? 6 : 4;
+
+  @override
+  void didUpdateWidget(covariant _HeroThumbnailStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeIndex != widget.activeIndex) {
+      _scrollToActive();
+    }
+  }
+
+  void _scrollToActive() {
+    if (!mounted ||
+        !_scrollCtrl.hasClients ||
+        !_scrollCtrl.position.hasContentDimensions) {
+      return;
+    }
+    final itemExtent = _thumbWidth + _gap;
+    final viewport = _scrollCtrl.position.viewportDimension;
+    final desiredOffset =
+        (widget.activeIndex * itemExtent) - (viewport / 2) + (_thumbWidth / 2);
+    final clamped =
+        desiredOffset.clamp(0.0, _scrollCtrl.position.maxScrollExtent);
+    _scrollCtrl.animateTo(
+      clamped,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.52),
-      shape: const CircleBorder(
-        side: BorderSide(color: AppColors.glassBorder),
+    final isCompact = widget.screenWidth < 768;
+    final visibleThumbs = widget.slides.length.clamp(1, isCompact ? 3 : 4);
+    final maxListWidth =
+        (visibleThumbs * _thumbWidth) + ((visibleThumbs - 1) * _gap);
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 4 : 6,
+        vertical: isCompact ? 4 : 6,
       ),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.62),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+          width: 0.9,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _StripArrow(
+            icon: Icons.chevron_left_rounded,
+            compact: isCompact,
+            onTap: widget.onPrev,
+          ),
+          SizedBox(width: isCompact ? 3 : 5),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxListWidth,
+              maxHeight: _thumbHeight,
+            ),
+            child: ListView.separated(
+              controller: _scrollCtrl,
+              shrinkWrap: true,
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: widget.slides.length,
+              separatorBuilder: (_, __) => SizedBox(width: _gap),
+              itemBuilder: (context, index) {
+                final slide = widget.slides[index];
+                final active = index == widget.activeIndex;
+                final imgUrl = slide.heroArtworkForWidth(1280);
+                return MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => widget.onSelectIndex(index),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: _thumbWidth,
+                      height: _thumbHeight,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: active
+                              ? AppColors.noirWhite
+                              : Colors.white.withValues(alpha: 0.18),
+                          width: active ? 1.8 : 0.8,
+                        ),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4.5),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CinemaImage(
+                              imageUrl: imgUrl,
+                              fit: BoxFit.cover,
+                            ),
+                            if (!active)
+                              Container(
+                                color: Colors.black.withValues(alpha: 0.36),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          SizedBox(width: isCompact ? 3 : 5),
+          _StripArrow(
+            icon: Icons.chevron_right_rounded,
+            compact: isCompact,
+            onTap: widget.onNext,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StripArrow extends StatelessWidget {
+  final IconData icon;
+  final bool compact;
+  final VoidCallback onTap;
+
+  const _StripArrow({
+    required this.icon,
+    required this.compact,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final size = compact ? 20.0 : 24.0;
+    return Material(
+      color: Colors.white.withValues(alpha: 0.12),
+      shape: const CircleBorder(),
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Icon(icon, color: AppColors.noirWhite, size: 24),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Icon(
+            icon,
+            color: AppColors.noirWhite,
+            size: compact ? 15 : 18,
+          ),
         ),
       ),
     );
