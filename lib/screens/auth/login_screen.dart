@@ -5,6 +5,7 @@ import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import '../../widgets/common/aura_logo.dart';
 import '../../widgets/common/aura_text_field.dart';
@@ -41,6 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _handleSignIn() async {
     final auth = context.read<AuthProvider>();
+    final profiles = context.read<ProfileProvider>();
     if (auth.isLoading) return;
 
     final input = _identifierController.text.trim();
@@ -52,16 +54,19 @@ class _LoginScreenState extends State<LoginScreen> {
       if (auth.isAdmin) {
         context.go(RouteNames.admin);
       } else {
-        context.go(RouteNames.whoIsWatching);
+        await profiles.clearActiveProfile();
+        if (mounted) context.go(RouteNames.whoIsWatching);
       }
     }
   }
 
   Future<void> _handleGuestLogin() async {
     final auth = context.read<AuthProvider>();
+    final profiles = context.read<ProfileProvider>();
     await auth.loginAsGuest();
+    await profiles.loadCloudProfiles(isGuest: true);
     if (mounted) {
-      context.go(RouteNames.whoIsWatching);
+      context.go(RouteNames.home);
     }
   }
 

@@ -17,16 +17,26 @@ class SupabaseProfileService {
 
   Future<bool> get _useNodeApi async => _apiService.hasNodeSession();
 
-  Future<List<UserProfile>> fetchProfiles() async {
+  Future<bool> hasLiveSession() async {
+    if (await _useNodeApi) return true;
+    return isReady && _client!.auth.currentUser != null;
+  }
+
+  Future<({List<UserProfile> profiles, String? error})>
+      fetchProfilesResult() async {
     try {
       if (await _useNodeApi) {
         final rows = await _apiService.getViewerProfiles();
-        return rows.map(_mapJsonToProfile).toList();
+        return (profiles: rows.map(_mapJsonToProfile).toList(), error: null);
       }
 
-      if (!isReady) return [];
+      if (!isReady) {
+        return (profiles: <UserProfile>[], error: 'Cloud profile service unavailable.');
+      }
       final userId = _client!.auth.currentUser?.id;
-      if (userId == null) return [];
+      if (userId == null) {
+        return (profiles: <UserProfile>[], error: 'No active authenticated user.');
+      }
 
       final response = await _client!
           .from('profiles')
@@ -43,16 +53,28 @@ class SupabaseProfileService {
           isPrimary: true,
           contentRating: '4K Ultra HD • All Access',
         );
-        return primaryProfile != null ? [primaryProfile] : [];
+        return (
+          profiles: primaryProfile != null ? [primaryProfile] : <UserProfile>[],
+          error: null,
+        );
       }
 
-      return data
-          .map((json) => _mapJsonToProfile(json as Map<String, dynamic>))
-          .toList();
+      return (
+        profiles: data
+            .map((json) => _mapJsonToProfile(json as Map<String, dynamic>))
+            .toList(),
+        error: null,
+      );
     } catch (e) {
       debugPrint('[SupabaseProfileService] fetchProfiles error: $e');
-      return [];
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      return (profiles: <UserProfile>[], error: msg);
     }
+  }
+
+  Future<List<UserProfile>> fetchProfiles() async {
+    final res = await fetchProfilesResult();
+    return res.profiles;
   }
 
   Future<UserProfile?> createProfile({

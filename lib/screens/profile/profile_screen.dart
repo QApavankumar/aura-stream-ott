@@ -663,7 +663,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     isSecondary: true,
                     onPressed: () async {
                       await authProvider.logoutAllSessions();
-                      profileProvider.clearActiveProfile();
+                      await profileProvider.resetOnLogout();
                       if (context.mounted) context.go(RouteNames.login);
                     },
                   ),
@@ -675,7 +675,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     glowColor: AppColors.error,
                     onPressed: () async {
                       await authProvider.logout();
-                      profileProvider.clearActiveProfile();
+                      await profileProvider.resetOnLogout();
                       if (context.mounted) context.go(RouteNames.login);
                     },
                   ),

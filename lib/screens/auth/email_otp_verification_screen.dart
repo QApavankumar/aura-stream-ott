@@ -7,6 +7,7 @@ import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import 'widgets/otp_input_box.dart';
 
@@ -69,7 +70,8 @@ class _EmailOtpVerificationScreenState
     setState(() => _statusMessage = null);
     final ok = await auth.verifySignupOtp(email: email, otp: otp);
     if (ok && mounted) {
-      context.go(RouteNames.whoIsWatching);
+      await context.read<ProfileProvider>().clearActiveProfile();
+      if (mounted) context.go(RouteNames.whoIsWatching);
     }
   }
 

@@ -64,13 +64,26 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   Set<String> _watchlistIds = {};
   Map<String, dynamic> _homepageConfig = {};
   int _heroIndex = 0;
+  String? _loadedProfileId;
 
   @override
   void initState() {
     super.initState();
     homeFeedFilterNotifier.addListener(_onFilterChanged);
+    _loadedProfileId = context.read<ProfileProvider>().activeProfile?.id;
     _loadFeedData();
     _initRealtimeStream();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final currentProfileId =
+        context.watch<ProfileProvider>().activeProfile?.id;
+    if (currentProfileId != _loadedProfileId) {
+      _loadedProfileId = currentProfileId;
+      _loadFeedData(silent: true);
+    }
   }
 
   void _onFilterChanged() {

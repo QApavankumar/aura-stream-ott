@@ -43,7 +43,14 @@ class _SplashScreenState extends State<SplashScreen>
     if (auth.isAuthenticated) {
       if (auth.isAdmin) {
         context.go(RouteNames.admin);
-      } else if (profile.activeProfile != null) {
+        return;
+      }
+      await profile.loadCloudProfiles(
+        isGuest: auth.currentUser?.id == 'guest_user',
+        autoRestoreSaved: true,
+      );
+      if (!mounted) return;
+      if (profile.activeProfile != null) {
         context.go(RouteNames.home);
       } else {
         context.go(RouteNames.whoIsWatching);

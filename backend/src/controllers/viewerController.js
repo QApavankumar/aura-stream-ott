@@ -16,7 +16,9 @@ async function listProfiles(req, res, next) {
 
     if (existing.rowCount === 0) {
       const displayName =
-        String(req.user.full_name || req.user.username || 'Viewer').trim();
+        String(req.user.full_name || req.user.username || 'Viewer')
+          .trim()
+          .slice(0, 40) || 'Viewer';
       const inserted = await query(
         `INSERT INTO public.profiles
          (app_user_id, name, avatar_icon, theme_color_hex, is_kids, is_primary, content_rating)

@@ -8,6 +8,7 @@ class SecureTokenStorage {
   static const String _keyAccessToken = 'aura_auth_access_token';
   static const String _keyRefreshToken = 'aura_auth_refresh_token';
   static const String _keyUserJson = 'aura_auth_user_json';
+  static const String _keyActiveProfileId = 'aura_active_profile_id';
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
@@ -53,11 +54,32 @@ class SecureTokenStorage {
     }
   }
 
+  Future<void> saveActiveProfileId(String profileId) async {
+    try {
+      await _storage.write(key: _keyActiveProfileId, value: profileId);
+    } catch (_) {}
+  }
+
+  Future<String?> getActiveProfileId() async {
+    try {
+      return await _storage.read(key: _keyActiveProfileId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearActiveProfileId() async {
+    try {
+      await _storage.delete(key: _keyActiveProfileId);
+    } catch (_) {}
+  }
+
   Future<void> clearSession() async {
     try {
       await _storage.delete(key: _keyAccessToken);
       await _storage.delete(key: _keyRefreshToken);
       await _storage.delete(key: _keyUserJson);
+      await _storage.delete(key: _keyActiveProfileId);
     } catch (e) {
       debugPrint('[SecureTokenStorage] clearSession skipped: $e');
     }

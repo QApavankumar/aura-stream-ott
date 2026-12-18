@@ -5,6 +5,7 @@ import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/user_profile.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../widgets/dialogs/add_profile_dialog.dart';
 import '../../widgets/dialogs/kids_pin_dialog.dart';
@@ -22,9 +23,10 @@ class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<ProfileProvider>().loadCloudProfiles();
-      }
+      if (!mounted) return;
+      final auth = context.read<AuthProvider>();
+      final isGuest = auth.currentUser?.id == 'guest_user';
+      context.read<ProfileProvider>().loadCloudProfiles(isGuest: isGuest);
     });
   }
 
@@ -78,10 +80,22 @@ class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
     }
   }
 
+  Future<void> _signOutFromGate() async {
+    final auth = context.read<AuthProvider>();
+    final profiles = context.read<ProfileProvider>();
+    await auth.logout();
+    await profiles.resetOnLogout();
+    if (mounted) {
+      context.go(RouteNames.login);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
     final profileProvider = context.watch<ProfileProvider>();
     final profiles = profileProvider.profiles;
+    final isGuest = authProvider.currentUser?.id == 'guest_user';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -115,72 +129,156 @@ class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
                   ),
                   const SizedBox(height: 40),
 
-                  Wrap(
-                    spacing: 24,
-                    runSpacing: 28,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      ...profiles.map((profile) {
-                        return ProfileAvatarCard(
-                          profile: profile,
-                          isEditMode: profileProvider.isEditMode,
-                          onTap: () {
-                            if (profileProvider.isEditMode) return;
-                            _handleProfileSelection(
-                              context,
-                              profileProvider,
-                              profile,
-                            );
-                          },
-                          onDelete: () {
-                            profileProvider.deleteProfile(profile.id);
-                          },
-                        );
-                      }),
-                      if (profiles.length < 5)
-                        _AddProfileTile(
-                          onTap: () => AddProfileDialog.show(context),
+                  if (profileProvider.isLoading) ...[
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 48),
+                      child: Column(
+                        children: [
+                          CircularProgressIndicator(
+                            color: AppColors.noirWhite,
+                            strokeWidth: 2.5,
+                          ),
+                          SizedBox(height: 16),
+                          Text(
+                            'Loading your profiles...',
+                            style: TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (profileProvider.errorMessage != null) ...[
+                    Container(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceDark,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.45),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 44),
+                      ),
+                      child: Column(
+                        children: [
+                          const Icon(
+                            Icons.cloud_off_rounded,
+                            color: AppColors.error,
+                            size: 32,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            profileProvider.errorMessage!,
+                            textAlign: TextAlign.center,
+                            style: AppTypography.bodySmall.copyWith(
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.noirWhite,
+                              foregroundColor: AppColors.background,
+                            ),
+                            onPressed: () => profileProvider.loadCloudProfiles(
+                              isGuest: isGuest,
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('Retry Loading Profiles'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                  ] else ...[
+                    Wrap(
+                      spacing: 24,
+                      runSpacing: 28,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        ...profiles.map((profile) {
+                          return ProfileAvatarCard(
+                            profile: profile,
+                            isEditMode: profileProvider.isEditMode,
+                            onTap: () {
+                              if (profileProvider.isEditMode) return;
+                              _handleProfileSelection(
+                                context,
+                                profileProvider,
+                                profile,
+                              );
+                            },
+                            onDelete: () {
+                              profileProvider.deleteProfile(profile.id);
+                            },
+                          );
+                        }),
+                        if (profiles.length < 5 && !isGuest)
+                          _AddProfileTile(
+                            onTap: () => AddProfileDialog.show(context),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 44),
 
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: profileProvider.toggleEditMode,
-                        icon: Icon(
-                          profileProvider.isEditMode
-                              ? Icons.check_rounded
-                              : Icons.edit_outlined,
-                          size: 16,
-                        ),
-                        label: Text(
-                          profileProvider.isEditMode ? 'Done' : 'Manage Profiles',
-                        ),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (!isGuest)
+                          OutlinedButton.icon(
+                            onPressed: profileProvider.toggleEditMode,
+                            icon: Icon(
+                              profileProvider.isEditMode
+                                  ? Icons.check_rounded
+                                  : Icons.edit_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              profileProvider.isEditMode
+                                  ? 'Done'
+                                  : 'Manage Profiles',
+                            ),
+                          ),
+                        if (!isGuest)
+                          OutlinedButton.icon(
+                            onPressed: () =>
+                                _toggleKidsPin(context, profileProvider),
+                            icon: Icon(
+                              profileProvider.isKidsPinEnabled
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.lock_open_rounded,
+                              size: 16,
+                              color: profileProvider.isKidsPinEnabled
+                                  ? AppColors.kidsModeAmber
+                                  : AppColors.textSecondary,
+                            ),
+                            label: Text(
+                              profileProvider.isKidsPinEnabled
+                                  ? 'Kids PIN: ON'
+                                  : 'Kids PIN: OFF',
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+
+                  TextButton.icon(
+                    onPressed: _signOutFromGate,
+                    icon: const Icon(
+                      Icons.logout_rounded,
+                      size: 15,
+                      color: AppColors.textMuted,
+                    ),
+                    label: Text(
+                      'Sign Out',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.textMuted,
                       ),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            _toggleKidsPin(context, profileProvider),
-                        icon: Icon(
-                          profileProvider.isKidsPinEnabled
-                              ? Icons.lock_outline_rounded
-                              : Icons.lock_open_rounded,
-                          size: 16,
-                          color: profileProvider.isKidsPinEnabled
-                              ? AppColors.kidsModeAmber
-                              : AppColors.textSecondary,
-                        ),
-                        label: Text(
-                          profileProvider.isKidsPinEnabled
-                              ? 'Kids PIN: ON'
-                              : 'Kids PIN: OFF',
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
