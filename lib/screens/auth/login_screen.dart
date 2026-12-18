@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import '../../core/config/supabase_config.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -141,18 +140,13 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const AuraLogo(
-                      size: 38,
-                      showTagline: false,
-                      isAnimated: false,
-                    ),
-                    _ConnectionStatusPill(
-                      isConnected: SupabaseConfig.isConfigured,
-                    ),
-                  ],
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: AuraLogo(
+                    size: 38,
+                    showTagline: false,
+                    isAnimated: false,
+                  ),
                 ),
                 const SizedBox(height: 22),
                 Text(
@@ -351,44 +345,6 @@ class _AtmosphericCinemaPane extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ConnectionStatusPill extends StatelessWidget {
-  final bool isConnected;
-
-  const _ConnectionStatusPill({required this.isConnected});
-
-  @override
-  Widget build(BuildContext context) {
-    final dotColor = isConnected ? AppColors.success : AppColors.textMuted;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.glassBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            isConnected ? 'Connected' : 'Demo Mode',
-            style: AppTypography.bodySmall.copyWith(
-              color: isConnected ? AppColors.success : AppColors.textSecondary,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
