@@ -128,6 +128,54 @@ class SupabaseProfileService {
     }
   }
 
+  Future<UserProfile?> updateProfile({
+    required String profileId,
+    required String name,
+    required String avatarIcon,
+    required Color themeColor,
+    required bool isKids,
+    required String contentRating,
+    String? kidsPin,
+  }) async {
+    final hexColor =
+        '#${themeColor.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
+
+    try {
+      if (await _useNodeApi) {
+        final updated = await _apiService.updateViewerProfile(
+          profileId: profileId,
+          name: name.trim(),
+          avatarIcon: avatarIcon,
+          themeColorHex: hexColor,
+          isKids: isKids,
+          contentRating: contentRating,
+          kidsPin: kidsPin,
+        );
+        return updated != null ? _mapJsonToProfile(updated) : null;
+      }
+
+      if (!isReady) return null;
+      final response = await _client!
+          .from('profiles')
+          .update({
+            'name': name.trim(),
+            'avatar_icon': avatarIcon,
+            'theme_color_hex': hexColor,
+            'is_kids': isKids,
+            'content_rating': contentRating,
+            'kids_pin': kidsPin,
+          })
+          .eq('id', profileId)
+          .select()
+          .single();
+
+      return _mapJsonToProfile(response);
+    } catch (e) {
+      debugPrint('[SupabaseProfileService] updateProfile error: $e');
+      return null;
+    }
+  }
+
   Future<bool> updateKidsPin({
     required String profileId,
     required String? newPin,

@@ -36,20 +36,75 @@ class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
     UserProfile targetProfile,
   ) async {
     final current = provider.activeProfile;
-    if (current != null &&
-        current.isKids &&
-        !targetProfile.isKids &&
-        provider.isKidsPinEnabled) {
+    final inKidsLock = current?.isKids == true || provider.isKidsLocked;
+
+    if (inKidsLock && !targetProfile.isKids && provider.isKidsPinEnabled) {
       final verified = await KidsPinDialog.show(
         context,
+        title: 'Exit Kids Mode',
+        subtitle:
+            'Enter your 4-digit Parental PIN to switch out of Kids Mode.',
         expectedPin: provider.kidsPin,
       );
       if (!verified) return;
     }
 
+    if (!targetProfile.isKids &&
+        targetProfile.kidsPin != null &&
+        targetProfile.kidsPin!.isNotEmpty) {
+      if (!context.mounted) return;
+      final unlocked = await KidsPinDialog.show(
+        context,
+        title: 'Unlock ${targetProfile.name}',
+        subtitle: 'Enter the 4-digit Profile PIN for ${targetProfile.name}.',
+        expectedPin: targetProfile.kidsPin!,
+      );
+      if (!unlocked) return;
+    }
+
     provider.setActiveProfileDirectly(targetProfile);
     if (context.mounted) {
       context.go(RouteNames.home);
+    }
+  }
+
+  Future<void> _confirmDeleteProfile(
+    BuildContext context,
+    ProfileProvider provider,
+    UserProfile profile,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.8),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.glassBorderBright),
+        ),
+        title: Text('Delete "${profile.name}"?', style: AppTypography.h3),
+        content: Text(
+          'This removes the profile along with its watchlist and playback history.',
+          style: AppTypography.bodyMedium,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await provider.deleteProfile(profile.id);
     }
   }
 
@@ -202,16 +257,24 @@ class _WhoIsWatchingScreenState extends State<WhoIsWatchingScreen> {
                             profile: profile,
                             isEditMode: profileProvider.isEditMode,
                             onTap: () {
-                              if (profileProvider.isEditMode) return;
+                              if (profileProvider.isEditMode) {
+                                AddProfileDialog.show(
+                                  context,
+                                  existingProfile: profile,
+                                );
+                                return;
+                              }
                               _handleProfileSelection(
                                 context,
                                 profileProvider,
                                 profile,
                               );
                             },
-                            onDelete: () {
-                              profileProvider.deleteProfile(profile.id);
-                            },
+                            onDelete: () => _confirmDeleteProfile(
+                              context,
+                              profileProvider,
+                              profile,
+                            ),
                           );
                         }),
                         if (profiles.length < 5 && !isGuest)

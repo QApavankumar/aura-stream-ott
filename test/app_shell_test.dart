@@ -1,5 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:aura_stream/models/auth_state.dart';
+import 'package:aura_stream/models/media_item.dart';
+import 'package:aura_stream/models/user_profile.dart';
+import 'package:aura_stream/core/utils/content_filter.dart';
 import 'package:aura_stream/providers/auth_provider.dart';
 import 'package:aura_stream/providers/profile_provider.dart';
 import 'package:aura_stream/core/constants/app_constants.dart';
@@ -81,6 +84,88 @@ void main() {
 
       profileProvider.selectProfile(newProfile);
       expect(profileProvider.activeProfile?.id, equals(newProfile.id));
+    });
+
+    test('Can update profile name, maturity rating, and Profile Lock PIN', () async {
+      final profileProvider = ProfileProvider();
+      final target = profileProvider.profiles.first;
+      final ok = await profileProvider.updateProfile(
+        id: target.id,
+        name: 'Pavan Studio',
+        color: const Color(0xFF7C3AED),
+        icon: 'star',
+        isKids: false,
+        contentRating: '13+ (PG-13)',
+        kidsPin: '2468',
+      );
+      expect(ok, isTrue);
+      final updated =
+          profileProvider.profiles.firstWhere((p) => p.id == target.id);
+      expect(updated.name, equals('Pavan Studio'));
+      expect(updated.contentRating, equals('13+ (PG-13)'));
+      expect(updated.kidsPin, equals('2468'));
+    });
+
+    test('ContentFilter enforces Kids and 13+ maturity ratings uniformly', () {
+      const kidsSafe = Movie(
+        id: 'm1',
+        title: 'Kids Film',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Animation', 'Family'],
+        rating: '8.2',
+        year: '2026',
+        maturityRating: 'ALL',
+        duration: '1h 30m',
+      );
+      const teenFilm = Movie(
+        id: 'm2',
+        title: 'Teen Action',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Action'],
+        rating: '8.0',
+        year: '2026',
+        maturityRating: '13+',
+        duration: '2h 00m',
+      );
+      const adultFilm = Movie(
+        id: 'm3',
+        title: 'Adult Thriller',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Thriller'],
+        rating: '8.5',
+        year: '2026',
+        maturityRating: '18+',
+        duration: '2h 10m',
+      );
+
+      const kidsProfile = UserProfile(
+        id: 'k1',
+        name: 'Kid',
+        avatarIcon: 'child_care',
+        themeColor: Color(0xFFF59E0B),
+        isKids: true,
+        contentRating: 'PG • Kids Hub Animated',
+      );
+      const teenProfile = UserProfile(
+        id: 't1',
+        name: 'Teen',
+        avatarIcon: 'person',
+        themeColor: Color(0xFF2563EB),
+        contentRating: '13+ (PG-13)',
+      );
+
+      expect(ContentFilter.isAllowedForProfile(kidsSafe, kidsProfile), isTrue);
+      expect(ContentFilter.isAllowedForProfile(teenFilm, kidsProfile), isFalse);
+      expect(ContentFilter.isAllowedForProfile(adultFilm, kidsProfile), isFalse);
+
+      expect(ContentFilter.isAllowedForProfile(teenFilm, teenProfile), isTrue);
+      expect(ContentFilter.isAllowedForProfile(adultFilm, teenProfile), isFalse);
     });
   });
 }

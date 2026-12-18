@@ -96,6 +96,27 @@ function createViewerMockPool() {
       return { rows: [row], rowCount: 1 };
     }
 
+    if (q.startsWith('SELECT id, is_primary FROM public.profiles WHERE id = $1 AND app_user_id = $2')) {
+      const rows = store.profiles.filter(
+        (p) => p.id === params[0] && p.app_user_id === params[1]
+      );
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith('UPDATE public.profiles SET name = $1')) {
+      const row = store.profiles.find(
+        (p) => p.id === params[6] && p.app_user_id === params[7]
+      );
+      if (!row) return { rows: [], rowCount: 0 };
+      row.name = params[0];
+      row.avatar_icon = params[1];
+      row.theme_color_hex = params[2];
+      row.is_kids = params[3];
+      row.content_rating = params[4];
+      row.kids_pin = params[5];
+      return { rows: [row], rowCount: 1 };
+    }
+
     if (q.startsWith('UPDATE public.profiles SET kids_pin = $1')) {
       const row = store.profiles.find(
         (p) => p.id === params[1] && p.app_user_id === params[2]
@@ -251,6 +272,22 @@ describe('Aura Stream Viewer Sync APIs (/api/viewer)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send({ kidsPin: '9876' });
     assert.equal(pinRes.status, 200);
+
+    const editRes = await request(app)
+      .put(`/api/viewer/profiles/${kidsId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Junior Studio',
+        avatarIcon: 'star',
+        themeColorHex: '#7C3AED',
+        isKids: false,
+        contentRating: '13+ (PG-13)',
+        kidsPin: '2468',
+      });
+    assert.equal(editRes.status, 200);
+    assert.equal(editRes.body.data.profile.name, 'Junior Studio');
+    assert.equal(editRes.body.data.profile.kids_pin, '2468');
+    assert.equal(editRes.body.data.profile.content_rating, '13+ (PG-13)');
 
     const delRes = await request(app)
       .delete(`/api/viewer/profiles/${kidsId}`)

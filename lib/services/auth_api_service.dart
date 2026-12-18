@@ -187,6 +187,32 @@ class AuthApiService {
     return p is Map ? Map<String, dynamic>.from(p) : null;
   }
 
+  Future<Map<String, dynamic>?> updateViewerProfile({
+    required String profileId,
+    required String name,
+    required String avatarIcon,
+    required String themeColorHex,
+    required bool isKids,
+    required String contentRating,
+    String? kidsPin,
+  }) async {
+    final res = await _request(
+      'PUT',
+      '/api/viewer/profiles/$profileId',
+      requiresAuth: true,
+      body: {
+        'name': name,
+        'avatarIcon': avatarIcon,
+        'themeColorHex': themeColorHex,
+        'isKids': isKids,
+        'contentRating': contentRating,
+        'kidsPin': kidsPin,
+      },
+    );
+    final p = res['data']?['profile'];
+    return p is Map ? Map<String, dynamic>.from(p) : null;
+  }
+
   Future<void> updateViewerProfilePin(String profileId, String? kidsPin) async {
     await _request(
       'PUT',

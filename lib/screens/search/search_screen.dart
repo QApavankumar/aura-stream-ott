@@ -7,7 +7,9 @@ import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/content_filter.dart';
 import '../../models/media_item.dart';
+import '../../models/user_profile.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
@@ -152,19 +154,8 @@ class _SearchScreenState extends State<SearchScreen> {
     setState(() => _query = '');
   }
 
-  List<Movie> _visibleCatalog(bool isKidsProfile) {
-    var list = _catalog;
-    if (isKidsProfile) {
-      list = list
-          .where((m) =>
-              m.maturityRating.toUpperCase() == 'ALL' ||
-              m.maturityRating.toUpperCase().contains('7+') ||
-              m.genres.any((g) =>
-                  g.toLowerCase().contains('family') ||
-                  g.toLowerCase().contains('kids') ||
-                  g.toLowerCase().contains('animation')))
-          .toList();
-    }
+  List<Movie> _visibleCatalog(UserProfile? profile) {
+    final list = ContentFilter.filterMovies(_catalog, profile);
 
     if (_query.isEmpty) {
       // Prioritize popular/featured titles first for Popular Searches
@@ -198,7 +189,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final isDesktop = width >= 768;
     final hPad = ResponsiveLayout.horizontalPadding(width);
     final profile = context.watch<ProfileProvider>().activeProfile;
-    final items = _visibleCatalog(profile?.isKids == true);
+    final items = _visibleCatalog(profile);
     final cols = _searchGridColumns(width);
 
     return Scaffold(

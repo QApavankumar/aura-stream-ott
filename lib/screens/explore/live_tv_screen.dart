@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/content_filter.dart';
 import '../../models/live_tv_channel.dart';
 import '../../models/media_item.dart';
+import '../../models/user_profile.dart';
+import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
 import '../../widgets/common/noir_states.dart';
@@ -97,7 +101,15 @@ class _LiveTvScreenState extends State<LiveTvScreen> {
   }
 
   List<LiveChannel> get _filteredChannels {
+    UserProfile? activeProfile;
+    try {
+      activeProfile = context.watch<ProfileProvider>().activeProfile;
+    } catch (_) {}
+
     return _allChannels.where((ch) {
+      if (!ContentFilter.isLiveChannelAllowed(ch, activeProfile)) {
+        return false;
+      }
       final matchesCategory = _selectedCategory == 'All Channels' ||
           ch.category.toLowerCase() == _selectedCategory.toLowerCase();
       final matchesSearch = _searchQuery.isEmpty ||

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
+import '../../core/utils/content_filter.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
@@ -209,16 +210,7 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
     final profile = context.read<ProfileProvider>().activeProfile;
     final activePill = homeFeedFilterNotifier.value;
 
-    Iterable<Movie> list = source;
-    if (profile?.isKids == true) {
-      list = list.where((m) =>
-          m.maturityRating.toUpperCase() == 'ALL' ||
-          m.maturityRating.toUpperCase().contains('7+') ||
-          m.genres.any((g) =>
-              g.toLowerCase().contains('family') ||
-              g.toLowerCase().contains('kids') ||
-              g.toLowerCase().contains('animation')));
-    }
+    Iterable<Movie> list = ContentFilter.filterMovies(source, profile);
     if (activePill == 'Cinema') {
       list = list.where((m) =>
           m.isPopular4k ||

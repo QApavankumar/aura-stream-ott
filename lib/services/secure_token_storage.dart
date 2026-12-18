@@ -9,6 +9,7 @@ class SecureTokenStorage {
   static const String _keyRefreshToken = 'aura_auth_refresh_token';
   static const String _keyUserJson = 'aura_auth_user_json';
   static const String _keyActiveProfileId = 'aura_active_profile_id';
+  static const String _keyKidsModeLocked = 'aura_kids_mode_locked';
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
@@ -74,12 +75,31 @@ class SecureTokenStorage {
     } catch (_) {}
   }
 
+  Future<void> saveKidsModeLocked(bool locked) async {
+    try {
+      if (locked) {
+        await _storage.write(key: _keyKidsModeLocked, value: 'true');
+      } else {
+        await _storage.delete(key: _keyKidsModeLocked);
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> isKidsModeLocked() async {
+    try {
+      return (await _storage.read(key: _keyKidsModeLocked)) == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> clearSession() async {
     try {
       await _storage.delete(key: _keyAccessToken);
       await _storage.delete(key: _keyRefreshToken);
       await _storage.delete(key: _keyUserJson);
       await _storage.delete(key: _keyActiveProfileId);
+      await _storage.delete(key: _keyKidsModeLocked);
     } catch (e) {
       debugPrint('[SecureTokenStorage] clearSession skipped: $e');
     }

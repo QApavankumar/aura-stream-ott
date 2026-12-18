@@ -5,23 +5,30 @@ import '../../core/theme/app_typography.dart';
 
 class KidsPinDialog extends StatefulWidget {
   final String title;
+  final String subtitle;
   final String expectedPin;
 
   const KidsPinDialog({
     super.key,
     this.title = 'Parent Verification',
+    this.subtitle = 'Enter your 4-digit PIN to exit Kids Mode.',
     this.expectedPin = AppConstants.defaultKidsPin,
   });
 
   static Future<bool> show(
     BuildContext context, {
     String title = 'Parent Verification',
+    String subtitle = 'Enter your 4-digit PIN to exit Kids Mode.',
     String expectedPin = AppConstants.defaultKidsPin,
   }) async {
     final result = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
-      builder: (_) => KidsPinDialog(title: title, expectedPin: expectedPin),
+      builder: (_) => KidsPinDialog(
+        title: title,
+        subtitle: subtitle,
+        expectedPin: expectedPin,
+      ),
     );
     return result ?? false;
   }
@@ -89,7 +96,7 @@ class _KidsPinDialogState extends State<KidsPinDialog> {
               Text(widget.title, style: AppTypography.h2),
               const SizedBox(height: 6),
               Text(
-                'Enter your 4-digit PIN to exit Kids Mode.',
+                widget.subtitle,
                 style: AppTypography.bodyMedium,
                 textAlign: TextAlign.center,
               ),
@@ -121,8 +128,10 @@ class _KidsPinDialogState extends State<KidsPinDialog> {
               const SizedBox(height: 12),
               Text(
                 _hasError
-                    ? 'Incorrect PIN. Default PIN: ${AppConstants.defaultKidsPin}'
-                    : 'Default PIN: ${AppConstants.defaultKidsPin}',
+                    ? 'Incorrect PIN. Please try again.'
+                    : (widget.expectedPin == AppConstants.defaultKidsPin
+                        ? 'Default PIN: ${AppConstants.defaultKidsPin}'
+                        : 'Protected by 4-digit PIN'),
                 style: AppTypography.bodySmall.copyWith(
                   color: _hasError ? AppColors.error : AppColors.textMuted,
                 ),

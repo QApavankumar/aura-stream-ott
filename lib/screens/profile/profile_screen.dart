@@ -10,6 +10,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/auth_api_service.dart';
 import '../../widgets/common/aura_glow_button.dart';
+import '../../widgets/dialogs/add_profile_dialog.dart';
 import '../../widgets/dialogs/kids_pin_dialog.dart';
 import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 
@@ -277,6 +278,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  IconData _profileAvatarIcon(String? iconName, bool isKids) {
+    if (isKids) return Icons.sentiment_satisfied_alt_rounded;
+    switch (iconName) {
+      case 'movie':
+        return Icons.movie_creation_outlined;
+      case 'group':
+        return Icons.groups_rounded;
+      case 'star':
+        return Icons.star_rounded;
+      case 'child_care':
+        return Icons.sentiment_satisfied_alt_rounded;
+      default:
+        return Icons.person_rounded;
+    }
+  }
+
+  Future<void> _goToWhoIsWatching(
+    BuildContext context,
+    ProfileProvider profileProvider,
+  ) async {
+    await profileProvider.clearActiveProfile(preserveKidsLock: true);
+    if (context.mounted) {
+      context.go(RouteNames.whoIsWatching);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final profileProvider = context.watch<ProfileProvider>();
@@ -330,7 +357,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       IconButton(
                         tooltip: 'Switch Profile',
-                        onPressed: () => context.go(RouteNames.whoIsWatching),
+                        onPressed: () =>
+                            _goToWhoIsWatching(context, profileProvider),
                         icon: const Icon(Icons.switch_account_rounded,
                             color: AppColors.noirWhite, size: 24),
                       ),
@@ -362,9 +390,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 color: AppColors.glassBorderBright),
                           ),
                           child: Icon(
-                            activeProfile?.isKids == true
-                                ? Icons.sentiment_satisfied_alt_rounded
-                                : Icons.person_rounded,
+                            _profileAvatarIcon(
+                              activeProfile?.avatarIcon,
+                              activeProfile?.isKids == true,
+                            ),
                             size: 30,
                             color: Colors.white,
                           ),
@@ -423,16 +452,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ],
                           ),
                         ),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.noirWhite,
-                            side: const BorderSide(
-                                color: AppColors.glassBorderBright),
-                          ),
-                          onPressed: () =>
-                              context.go(RouteNames.whoIsWatching),
-                          icon: const Icon(Icons.sync_alt_rounded, size: 16),
-                          label: const Text('Switch Profile'),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (activeProfile != null &&
+                                !profileProvider.isGuestMode)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.noirWhite,
+                                  side: const BorderSide(
+                                      color: AppColors.glassBorderBright),
+                                ),
+                                onPressed: () => AddProfileDialog.show(
+                                  context,
+                                  existingProfile: activeProfile,
+                                ),
+                                icon:
+                                    const Icon(Icons.edit_outlined, size: 16),
+                                label: const Text('Edit Profile'),
+                              ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.noirWhite,
+                                side: const BorderSide(
+                                    color: AppColors.glassBorderBright),
+                              ),
+                              onPressed: () =>
+                                  _goToWhoIsWatching(context, profileProvider),
+                              icon:
+                                  const Icon(Icons.sync_alt_rounded, size: 16),
+                              label: const Text('Switch Profile'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -654,7 +706,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     label: 'Switch Profile ("Who\'s Watching?")',
                     icon: Icons.switch_account_rounded,
                     isSecondary: true,
-                    onPressed: () => context.go(RouteNames.whoIsWatching),
+                    onPressed: () =>
+                        _goToWhoIsWatching(context, profileProvider),
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(

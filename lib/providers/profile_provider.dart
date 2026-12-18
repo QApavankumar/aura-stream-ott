@@ -13,6 +13,7 @@ class ProfileProvider extends ChangeNotifier {
   bool _isEditMode = false;
   String _kidsPin = AppConstants.defaultKidsPin;
   bool _isKidsPinEnabled = true;
+  bool _isKidsLocked = false;
   bool _isLoading = false;
   bool _isCloudSynced = false;
   bool _hasLiveSession = false;
@@ -24,6 +25,7 @@ class ProfileProvider extends ChangeNotifier {
   bool get isEditMode => _isEditMode;
   String get kidsPin => _kidsPin;
   bool get isKidsPinEnabled => _isKidsPinEnabled;
+  bool get isKidsLocked => _isKidsLocked;
   bool get isLoading => _isLoading;
   bool get isCloudSynced => _isCloudSynced;
   bool get isGuestMode => _isGuestMode;
@@ -102,6 +104,9 @@ class ProfileProvider extends ChangeNotifier {
       _isKidsPinEnabled = true;
     }
 
+    _isKidsLocked =
+        _activeProfile?.isKids == true || await _tokenStorage.isKidsModeLocked();
+
     _isLoading = false;
     notifyListeners();
   }
@@ -114,8 +119,10 @@ class ProfileProvider extends ChangeNotifier {
   // Profile Selection Logic
   bool selectProfile(UserProfile profile) {
     _activeProfile = profile;
+    _isKidsLocked = profile.isKids;
     if (!_isGuestMode) {
       _tokenStorage.saveActiveProfileId(profile.id);
+      _tokenStorage.saveKidsModeLocked(profile.isKids);
     }
     notifyListeners();
     return true;
@@ -123,8 +130,10 @@ class ProfileProvider extends ChangeNotifier {
 
   void setActiveProfileDirectly(UserProfile profile) {
     _activeProfile = profile;
+    _isKidsLocked = profile.isKids;
     if (!_isGuestMode) {
       _tokenStorage.saveActiveProfileId(profile.id);
+      _tokenStorage.saveKidsModeLocked(profile.isKids);
     }
     notifyListeners();
   }
@@ -146,13 +155,99 @@ class ProfileProvider extends ChangeNotifier {
     if (newPin != null && newPin.length == AppConstants.kidsPinLength) {
       _kidsPin = newPin;
     }
-    if (_activeProfile != null && await _profileService.hasLiveSession()) {
-      await _profileService.updateKidsPin(
-        profileId: _activeProfile!.id,
-        newPin: isEnabled ? _kidsPin : null,
-      );
+
+    final targets = _profiles.where((p) => p.isKids).toList();
+    if (_hasLiveSession || _profileService.isReady) {
+      if (targets.isNotEmpty) {
+        for (final kp in targets) {
+          await _profileService.updateKidsPin(
+            profileId: kp.id,
+            newPin: isEnabled ? _kidsPin : null,
+          );
+        }
+      } else if (_activeProfile != null) {
+        await _profileService.updateKidsPin(
+          profileId: _activeProfile!.id,
+          newPin: isEnabled ? _kidsPin : null,
+        );
+      }
+    }
+
+    _profiles = _profiles
+        .map((p) => p.isKids ? p.copyWith(kidsPin: isEnabled ? _kidsPin : null) : p)
+        .toList();
+    if (_activeProfile != null && _activeProfile!.isKids) {
+      _activeProfile = _activeProfile!.copyWith(kidsPin: isEnabled ? _kidsPin : null);
+    }
+    if (!isEnabled) {
+      _isKidsLocked = false;
+      await _tokenStorage.saveKidsModeLocked(false);
     }
     notifyListeners();
+  }
+
+  // Update existing profile (Phase 2: Edit Profile & Per-Profile PIN)
+  Future<bool> updateProfile({
+    required String id,
+    required String name,
+    required Color color,
+    required String icon,
+    required bool isKids,
+    required String contentRating,
+    String? kidsPin,
+  }) async {
+    final normalizedPin =
+        (kidsPin != null && kidsPin.trim().length == AppConstants.kidsPinLength)
+            ? kidsPin.trim()
+            : null;
+
+    if (_hasLiveSession || _profileService.isReady) {
+      final updated = await _profileService.updateProfile(
+        profileId: id,
+        name: name,
+        avatarIcon: icon,
+        themeColor: color,
+        isKids: isKids,
+        contentRating: contentRating,
+        kidsPin: normalizedPin,
+      );
+      if (updated == null) {
+        _errorMessage = 'Unable to update profile. Please retry.';
+        notifyListeners();
+        return false;
+      }
+      _profiles = _profiles.map((p) => p.id == id ? updated : p).toList();
+      if (_activeProfile?.id == id) {
+        _activeProfile = updated;
+        _isKidsLocked = updated.isKids;
+        if (!_isGuestMode) {
+          await _tokenStorage.saveKidsModeLocked(updated.isKids);
+        }
+      }
+      _errorMessage = null;
+      notifyListeners();
+      return true;
+    }
+
+    // Local / Offline / Unit-Test fallback
+    _profiles = _profiles.map((p) {
+      if (p.id != id) return p;
+      return UserProfile(
+        id: p.id,
+        name: name.trim(),
+        avatarIcon: icon,
+        themeColor: color,
+        isKids: p.isPrimary ? false : isKids,
+        isPrimary: p.isPrimary,
+        contentRating: contentRating,
+        kidsPin: normalizedPin,
+      );
+    }).toList();
+    if (_activeProfile?.id == id) {
+      _activeProfile = _profiles.firstWhere((p) => p.id == id);
+    }
+    notifyListeners();
+    return true;
   }
 
   // Add new Profile
@@ -214,9 +309,14 @@ class ProfileProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> clearActiveProfile() async {
+  Future<void> clearActiveProfile({bool preserveKidsLock = false}) async {
+    final wasKids = _activeProfile?.isKids == true;
     _activeProfile = null;
     await _tokenStorage.clearActiveProfileId();
+    if (!preserveKidsLock && !wasKids) {
+      _isKidsLocked = false;
+      await _tokenStorage.saveKidsModeLocked(false);
+    }
     notifyListeners();
   }
 
@@ -227,8 +327,10 @@ class ProfileProvider extends ChangeNotifier {
     _isCloudSynced = false;
     _hasLiveSession = false;
     _isGuestMode = false;
+    _isKidsLocked = false;
     _errorMessage = null;
     await _tokenStorage.clearActiveProfileId();
+    await _tokenStorage.saveKidsModeLocked(false);
     notifyListeners();
   }
 }

@@ -151,6 +151,41 @@ class _ProfileAvatarCardState extends State<ProfileAvatarCard> {
                               ),
                             ),
                           ),
+                        if (!p.isKids &&
+                            p.kidsPin != null &&
+                            p.kidsPin!.isNotEmpty)
+                          Positioned(
+                            right: 8,
+                            top: 8,
+                            child: Container(
+                              padding: const EdgeInsets.all(5),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.52),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.lock_rounded,
+                                size: 13,
+                                color: AppColors.noirWhite,
+                              ),
+                            ),
+                          ),
+                        if (widget.isEditMode)
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                color: Colors.black.withValues(alpha: 0.48),
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.edit_rounded,
+                                  size: 32,
+                                  color: AppColors.noirWhite,
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),

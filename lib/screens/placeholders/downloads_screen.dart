@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
+import '../../core/utils/content_filter.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
@@ -29,13 +30,25 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   List<Movie> _watchlist = [];
   List<Movie> _continueWatching = [];
   int _selectedFilter = 0;
+  String? _loadedProfileId;
 
   static const List<String> _filters = ['All Saved', 'Watchlist', 'Continue Watching'];
 
   @override
   void initState() {
     super.initState();
+    _loadedProfileId = context.read<ProfileProvider>().activeProfile?.id;
     _loadLibrary();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final currentId = context.watch<ProfileProvider>().activeProfile?.id;
+    if (currentId != _loadedProfileId) {
+      _loadedProfileId = currentId;
+      _loadLibrary();
+    }
   }
 
   Future<void> _loadLibrary() async {
@@ -64,8 +77,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
       if (!mounted) return;
       setState(() {
-        _watchlist = results[0];
-        _continueWatching = results[1];
+        _watchlist = ContentFilter.filterMovies(results[0], profile);
+        _continueWatching = ContentFilter.filterMovies(results[1], profile);
         _isLoading = false;
       });
     } catch (e) {

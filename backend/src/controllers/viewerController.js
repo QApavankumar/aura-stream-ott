@@ -96,6 +96,77 @@ async function createProfile(req, res, next) {
   }
 }
 
+async function updateProfile(req, res, next) {
+  try {
+    const profileId = req.params.id;
+    const name = String(req.body?.name || '').trim();
+    if (!name || name.length > 40) {
+      return res.status(400).json({
+        success: false,
+        message: 'Profile name must be 1–40 characters.',
+      });
+    }
+
+    const rawPin = req.body?.kidsPin;
+    const kidsPin =
+      rawPin === undefined || rawPin === null || String(rawPin).trim() === ''
+        ? null
+        : String(rawPin).trim();
+    if (kidsPin !== null && !/^\d{4}$/.test(kidsPin)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Profile PIN must be a 4-digit number.',
+      });
+    }
+
+    const existing = await query(
+      `SELECT id, is_primary FROM public.profiles WHERE id = $1 AND app_user_id = $2`,
+      [profileId, req.user.id]
+    );
+    if (existing.rowCount === 0) {
+      return res.status(404).json({ success: false, message: 'Profile not found.' });
+    }
+
+    const isPrimary = Boolean(existing.rows[0].is_primary);
+    const isKids = isPrimary ? false : Boolean(req.body?.isKids);
+    const avatarIcon = String(req.body?.avatarIcon || 'person').trim();
+    const themeColorHex = String(req.body?.themeColorHex || '#2563EB').trim();
+    const contentRating = String(
+      req.body?.contentRating ||
+        (isKids ? 'PG • Kids Hub Animated' : '4K Ultra HD • All Access')
+    ).trim();
+
+    const updated = await query(
+      `UPDATE public.profiles
+       SET name = $1,
+           avatar_icon = $2,
+           theme_color_hex = $3,
+           is_kids = $4,
+           content_rating = $5,
+           kids_pin = $6
+       WHERE id = $7 AND app_user_id = $8
+       RETURNING id, name, avatar_icon, theme_color_hex, is_kids, is_primary, content_rating, kids_pin, created_at`,
+      [
+        name,
+        avatarIcon,
+        themeColorHex,
+        isKids,
+        contentRating,
+        kidsPin,
+        profileId,
+        req.user.id,
+      ]
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: { profile: updated.rows[0] },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function updateProfilePin(req, res, next) {
   try {
     const profileId = req.params.id;
@@ -498,6 +569,7 @@ async function upgradeSubscription(req, res, next) {
 module.exports = {
   listProfiles,
   createProfile,
+  updateProfile,
   updateProfilePin,
   deleteProfile,
   getWatchlist,

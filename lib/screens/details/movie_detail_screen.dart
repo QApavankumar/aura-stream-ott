@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
+import '../../core/utils/content_filter.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
@@ -102,8 +103,10 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     try {
       final movies = await SupabaseMediaService().fetchMovies(limit: 24);
       if (!mounted) return;
+      final profile = context.read<ProfileProvider>().activeProfile;
+      final filtered = ContentFilter.filterMovies(movies, profile);
       setState(() {
-        _moreLikeThis = movies
+        _moreLikeThis = filtered
             .where((m) => m.id != _resolvedMovie?.id)
             .take(12)
             .toList();

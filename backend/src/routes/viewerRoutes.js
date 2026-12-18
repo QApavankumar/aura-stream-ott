@@ -9,6 +9,7 @@ router.use(requireAuth);
 // Profiles
 router.get('/profiles', viewerController.listProfiles);
 router.post('/profiles', viewerController.createProfile);
+router.put('/profiles/:id', viewerController.updateProfile);
 router.put('/profiles/:id/pin', viewerController.updateProfilePin);
 router.delete('/profiles/:id', viewerController.deleteProfile);
 
