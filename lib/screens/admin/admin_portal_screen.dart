@@ -190,35 +190,56 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
               itemBuilder: (context, index) {
                 final item = _navItems[index];
                 final active = _selectedTab == index;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 4),
-                  child: ListTile(
-                    selected: active,
-                    selectedTileColor: AppColors.noirWhite,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    leading: Icon(
-                      item.icon,
-                      size: 20,
-                      color:
-                          active ? AppColors.background : AppColors.textSecondary,
-                    ),
-                    title: Text(
-                      item.label,
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: active
-                            ? AppColors.background
-                            : AppColors.textPrimary,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: active ? AppColors.noirWhite : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      hoverColor: active
+                          ? AppColors.noirWhite
+                          : Colors.white.withValues(alpha: 0.08),
+                      onTap: () {
+                        setState(() => _selectedTab = index);
+                        if (closeDrawer && Navigator.canPop(context)) {
+                          Navigator.pop(context);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              item.icon,
+                              size: 20,
+                              color: active
+                                  ? AppColors.background
+                                  : AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                item.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTypography.bodyMedium.copyWith(
+                                  color: active
+                                      ? AppColors.background
+                                      : AppColors.textPrimary,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    onTap: () {
-                      setState(() => _selectedTab = index);
-                      if (closeDrawer && Navigator.canPop(context)) {
-                        Navigator.pop(context);
-                      }
-                    },
                   ),
                 );
               },
