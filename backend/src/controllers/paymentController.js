@@ -470,11 +470,12 @@ async function getPaymentHistory(req, res, next) {
   try {
     const rows = await query(
       `SELECT id, order_id, payment_id, plan, billing_cycle, amount, currency,
-              status, provider, receipt, error_message, paid_at, created_at
+              status, provider, receipt, error_message, paid_at,
+              refund_id, refund_amount, refund_reason, refunded_at, created_at
        FROM public.transactions
        WHERE app_user_id = $1
        ORDER BY created_at DESC
-       LIMIT 25`,
+       LIMIT 50`,
       [req.user.id]
     );
 
@@ -494,6 +495,10 @@ async function getPaymentHistory(req, res, next) {
           receipt: row.receipt,
           errorMessage: row.error_message || null,
           paidAt: row.paid_at || null,
+          refundId: row.refund_id || null,
+          refundAmountInr: Number(row.refund_amount || 0),
+          refundReason: row.refund_reason || null,
+          refundedAt: row.refunded_at || null,
           createdAt: row.created_at,
         })),
       },

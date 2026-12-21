@@ -54,6 +54,7 @@ function signAccessToken(user) {
       sub: user.id,
       email: user.email,
       username: user.username,
+      sv: Number(user.session_version || 0),
       type: 'access',
     },
     env.jwtAccessSecret,

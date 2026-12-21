@@ -58,7 +58,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _autoPlayPreviews = false;
 
   List<Map<String, dynamic>> _activeSessions = [];
+  List<Map<String, dynamic>> _paymentHistory = [];
   bool _loadingSessions = false;
+  bool _loadingBilling = false;
+  bool _signingOutAll = false;
 
   @override
   void initState() {
@@ -72,16 +75,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (!hasNode || !mounted) return;
 
       context.read<AuthProvider>().refreshSubscription();
-      setState(() => _loadingSessions = true);
+      setState(() {
+        _loadingSessions = true;
+        _loadingBilling = true;
+      });
 
       final results = await Future.wait([
-        _apiService.getViewerSettings(),
-        _apiService.getActiveSessions(),
+        _apiService.getViewerSettings().catchError((_) => <String, dynamic>{}),
+        _apiService
+            .getActiveSessions()
+            .catchError((_) => <Map<String, dynamic>>[]),
+        _apiService
+            .getPaymentHistory()
+            .catchError((_) => <Map<String, dynamic>>[]),
       ]);
 
       if (!mounted) return;
       final s = results[0] as Map<String, dynamic>;
       final sessions = results[1] as List<Map<String, dynamic>>;
+      final billing = results[2] as List<Map<String, dynamic>>;
 
       final qIdx = _qualityOptions
           .indexOf((s['streaming_quality'] ?? 'Auto 4K HDR').toString());
@@ -99,11 +111,292 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _autoPlayNext = s['auto_play_next'] != false;
         _autoPlayPreviews = s['auto_play_previews'] == true;
         _activeSessions = sessions;
+        _paymentHistory = billing;
         _loadingSessions = false;
+        _loadingBilling = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loadingSessions = false);
+      if (mounted) {
+        setState(() {
+          _loadingSessions = false;
+          _loadingBilling = false;
+        });
+      }
     }
+  }
+
+  String _formatInr(num amount) {
+    final val = amount.round();
+    final str = val.toString();
+    if (str.length <= 3) return '₹$str';
+    final head = str.substring(0, str.length - 3);
+    final tail = str.substring(str.length - 3);
+    return '₹$head,$tail';
+  }
+
+  Future<void> _showBillingHistorySheet() async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surfaceDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          Future<void> refreshSheet() async {
+            setSheetState(() => _loadingBilling = true);
+            try {
+              final list = await _apiService.getPaymentHistory();
+              if (mounted) {
+                setState(() {
+                  _paymentHistory = list;
+                  _loadingBilling = false;
+                });
+              }
+              setSheetState(() => _loadingBilling = false);
+            } catch (_) {
+              if (mounted) setState(() => _loadingBilling = false);
+              setSheetState(() => _loadingBilling = false);
+            }
+          }
+
+          return ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.78,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Billing & Payment History (${_paymentHistory.length})',
+                          style: AppTypography.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Refresh',
+                        onPressed: refreshSheet,
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_loadingBilling)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 28),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: AppColors.noirWhite,
+                        ),
+                      ),
+                    )
+                  else if (_paymentHistory.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        'No payments or refunds found for this account yet.',
+                        style: AppTypography.bodySmall
+                            .copyWith(color: AppColors.textMuted),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _paymentHistory.length,
+                        itemBuilder: (_, idx) {
+                          final tx = _paymentHistory[idx];
+                          final status = (tx['status'] ?? 'pending')
+                              .toString()
+                              .toLowerCase();
+                          final planName = SubscriptionAccess.planDisplayName(
+                            (tx['plan'] ?? '').toString(),
+                          );
+                          final cycle = (tx['billingCycle'] ?? '').toString();
+                          final amount = (tx['amountInr'] as num?) ?? 0;
+                          final refId = (tx['paymentId'] ?? tx['orderId'] ?? '—')
+                              .toString();
+                          final created = (tx['createdAt'] ?? '')
+                              .toString()
+                              .split('T')
+                              .first;
+                          final refundId = (tx['refundId'] ?? '').toString();
+                          final refundAmt =
+                              (tx['refundAmountInr'] as num?) ?? amount;
+                          final refundReason =
+                              (tx['refundReason'] ?? '').toString();
+                          final refundedAt = (tx['refundedAt'] ?? '')
+                              .toString()
+                              .split('T')
+                              .first;
+
+                          final statusColor = switch (status) {
+                            'succeeded' => const Color(0xFF34D399),
+                            'refunded' => const Color(0xFF60A5FA),
+                            'failed' => AppColors.error,
+                            _ => const Color(0xFFF59E0B),
+                          };
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.cardSurface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: status == 'refunded'
+                                    ? const Color(0xFF60A5FA)
+                                        .withValues(alpha: 0.45)
+                                    : AppColors.glassBorder,
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '$planName${cycle.isNotEmpty ? ' ($cycle)' : ''}',
+                                        style: AppTypography.titleMedium,
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Ref: $refId • $created',
+                                        style: AppTypography.bodySmall.copyWith(
+                                          color: AppColors.textMuted,
+                                        ),
+                                      ),
+                                      if (status == 'refunded') ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'Refunded ${_formatInr(refundAmt)}${refundedAt.isNotEmpty ? ' on $refundedAt' : ''}${refundId.isNotEmpty ? ' • $refundId' : ''}',
+                                          style: AppTypography.bodySmall.copyWith(
+                                            color: const Color(0xFF93C5FD),
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                        if (refundReason.isNotEmpty)
+                                          Text(
+                                            'Reason: $refundReason',
+                                            style: AppTypography.bodySmall
+                                                .copyWith(
+                                              color: AppColors.textMuted,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      _formatInr(amount),
+                                      style: AppTypography.titleMedium.copyWith(
+                                        decoration: status == 'refunded'
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                        color: status == 'refunded'
+                                            ? AppColors.textMuted
+                                            : AppColors.noirWhite,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            statusColor.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        status.toUpperCase(),
+                                        style: AppTypography.badge.copyWith(
+                                          color: statusColor,
+                                          fontSize: 9.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _handleSignOutAllDevices(
+    BuildContext context,
+    AuthProvider authProvider,
+    ProfileProvider profileProvider,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        title: Text('Sign Out All Devices?', style: AppTypography.titleLarge),
+        content: Text(
+          'This will immediately revoke your active sessions on every phone, TV, and browser.',
+          style:
+              AppTypography.bodySmall.copyWith(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.noirWhite,
+              foregroundColor: AppColors.background,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign Out All'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    setState(() => _signingOutAll = true);
+    final revokedOnServer = await authProvider.logoutAllSessions();
+    await profileProvider.resetOnLogout();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          revokedOnServer
+              ? 'Signed out from all active devices.'
+              : 'Signed out from this device.',
+        ),
+        backgroundColor: AppColors.success,
+      ),
+    );
+    context.go(RouteNames.login);
   }
 
   Future<void> _persistSettings() async {
@@ -581,6 +874,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ],
                         ),
+                        const Divider(color: AppColors.glassBorder, height: 18),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.receipt_long_rounded,
+                                      color: AppColors.noirSilver, size: 18),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      _loadingBilling
+                                          ? 'Loading billing history...'
+                                          : '${_paymentHistory.length} payment / refund record(s)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.bodySmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _showBillingHistorySheet,
+                              child: const Text(
+                                'Billing History',
+                                style: TextStyle(color: AppColors.noirWhite),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -727,14 +1052,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(
-                    label: 'Sign Out All Devices',
+                    label: _signingOutAll
+                        ? 'Signing Out All Devices...'
+                        : 'Sign Out All Devices',
                     icon: Icons.devices_other_rounded,
                     isSecondary: true,
-                    onPressed: () async {
-                      await authProvider.logoutAllSessions();
-                      await profileProvider.resetOnLogout();
-                      if (context.mounted) context.go(RouteNames.login);
-                    },
+                    onPressed: _signingOutAll
+                        ? null
+                        : () => _handleSignOutAllDevices(
+                              context,
+                              authProvider,
+                              profileProvider,
+                            ),
                   ),
                   const SizedBox(height: 12),
                   AuraGlowButton(

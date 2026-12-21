@@ -283,6 +283,16 @@ function createInMemoryPgPool() {
       return { rows: [row], rowCount: 1 };
     }
 
+    // 24b. Increment session_version (instant logout-all / password reset invalidation)
+    if (q.startsWith('UPDATE public.users SET session_version =')) {
+      const row = store.users.find((r) => r.id === params[0]);
+      if (row) {
+        row.session_version = Number(row.session_version || 0) + 1;
+        row.updated_at = new Date();
+      }
+      return { rows: [], rowCount: row ? 1 : 0 };
+    }
+
     // 25. Insert user_session
     if (q.startsWith('INSERT INTO public.user_sessions')) {
       const [user_id, refresh_token_hash, expires_at] = params;
@@ -587,6 +597,25 @@ describe('Aura Stream Authentication System API Tests', () => {
       .post('/api/auth/refresh-token')
       .send({ refreshToken: rotatedRefresh });
     assert.equal(revokedRes.status, 401);
+
+    // Sign in again and verify /api/auth/logout-all immediately invalidates the access JWT too
+    const loginAgain = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: userPayload.email, password: userPayload.password });
+    assert.equal(loginAgain.status, 200);
+    const activeToken = loginAgain.body.data.accessToken;
+
+    const logoutAllRes = await request(app)
+      .post('/api/auth/logout-all')
+      .set('Authorization', `Bearer ${activeToken}`);
+    assert.equal(logoutAllRes.status, 200);
+    assert.equal(logoutAllRes.body.success, true);
+
+    const afterLogoutAll = await request(app)
+      .get('/api/users/profile')
+      .set('Authorization', `Bearer ${activeToken}`);
+    assert.equal(afterLogoutAll.status, 401);
+    assert.equal(afterLogoutAll.body.code, 'SESSION_REVOKED');
 
     // Blocked & unverified user rejections
     mockPool.store.users[0].account_status = 'blocked';

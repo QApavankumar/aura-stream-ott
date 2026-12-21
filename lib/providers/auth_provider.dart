@@ -603,11 +603,16 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> logoutAllSessions() async {
-    await _apiService.logoutAll();
-    if (_authService.isReady) {
-      await _authService.signOut();
-    }
+  Future<bool> logoutAllSessions() async {
+    bool revokedOnServer = false;
+    try {
+      revokedOnServer = await _apiService.logoutAll();
+    } catch (_) {}
+    try {
+      if (_authService.isReady) {
+        await _authService.signOut();
+      }
+    } catch (_) {}
     _status = AuthStatus.unauthenticated;
     _currentUser = null;
     _pendingIdentifier = null;
@@ -623,6 +628,7 @@ class AuthProvider extends ChangeNotifier {
     _isAdFree = false;
     _subscriptionExpiresAt = null;
     notifyListeners();
+    return revokedOnServer;
   }
 
   void clearError() {

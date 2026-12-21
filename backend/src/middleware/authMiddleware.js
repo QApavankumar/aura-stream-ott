@@ -24,7 +24,8 @@ async function requireAuth(req, res, next) {
     }
 
     const userRes = await query(
-      `SELECT id, full_name, username, email, is_email_verified, account_status, created_at, updated_at
+      `SELECT id, full_name, username, email, is_email_verified, account_status,
+              COALESCE(session_version, 0) AS session_version, created_at, updated_at
        FROM public.users
        WHERE id = $1`,
       [payload.sub]
@@ -38,6 +39,13 @@ async function requireAuth(req, res, next) {
     }
 
     const user = userRes.rows[0];
+    if (Number(payload.sv || 0) !== Number(user.session_version || 0)) {
+      return res.status(401).json({
+        success: false,
+        code: 'SESSION_REVOKED',
+        message: 'Your session was signed out from another device. Please sign in again.',
+      });
+    }
     if (!user.is_email_verified) {
       return res.status(403).json({
         success: false,

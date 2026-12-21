@@ -479,7 +479,8 @@ async function login(req, res, next) {
     }
 
     const userRes = await query(
-      `SELECT id, full_name, username, email, password_hash, is_email_verified, account_status, created_at
+      `SELECT id, full_name, username, email, password_hash, is_email_verified, account_status,
+              COALESCE(session_version, 0) AS session_version, created_at
        FROM public.users
        WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($1)
        LIMIT 1`,
@@ -583,7 +584,8 @@ async function refreshToken(req, res, next) {
       }
 
       const userRes = await client.query(
-        `SELECT id, full_name, username, email, is_email_verified, account_status, created_at
+        `SELECT id, full_name, username, email, is_email_verified, account_status,
+                COALESCE(session_version, 0) AS session_version, created_at
          FROM public.users WHERE id = $1`,
         [session.user_id]
       );
@@ -664,16 +666,26 @@ async function logout(req, res, next) {
 
 async function logoutAll(req, res, next) {
   try {
-    await query(
-      `UPDATE public.user_sessions
-       SET revoked_at = NOW()
-       WHERE user_id = $1 AND revoked_at IS NULL`,
-      [req.user.id]
-    );
+    const revokedCount = await withTransaction(async (client) => {
+      const sessRes = await client.query(
+        `UPDATE public.user_sessions
+         SET revoked_at = NOW()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [req.user.id]
+      );
+      await client.query(
+        `UPDATE public.users
+         SET session_version = COALESCE(session_version, 0) + 1
+         WHERE id = $1`,
+        [req.user.id]
+      );
+      return sessRes.rowCount || 0;
+    });
 
     return res.status(200).json({
       success: true,
       message: 'All active sessions have been signed out.',
+      data: { revokedCount },
     });
   } catch (err) {
     next(err);
@@ -1011,11 +1023,17 @@ async function resetPassword(req, res, next) {
         [email]
       );
 
-      // Revoke ALL active refresh-token sessions for security
+      // Revoke ALL active refresh-token sessions and invalidate outstanding JWTs for security
       await client.query(
         `UPDATE public.user_sessions
          SET revoked_at = NOW()
          WHERE user_id = $1 AND revoked_at IS NULL`,
+        [userId]
+      );
+      await client.query(
+        `UPDATE public.users
+         SET session_version = COALESCE(session_version, 0) + 1
+         WHERE id = $1`,
         [userId]
       );
 

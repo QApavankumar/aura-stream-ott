@@ -554,5 +554,17 @@ describe('Aura Stream Razorpay Payment APIs (/api/payments)', () => {
     assert.equal(afterList.body.data.summary.refundedAmountInr, 499);
     assert.equal(afterList.body.data.summary.netRevenueInr, 0);
     assert.equal(afterList.body.data.summary.activePaidSubscriptions, 0);
+
+    // User's own billing history shows refunded status & details
+    const userHist = await request(app)
+      .get('/api/payments/history')
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(userHist.status, 200);
+    assert.equal(userHist.body.data.transactions[0].status, 'refunded');
+    assert.equal(userHist.body.data.transactions[0].refundId, 'rfnd_test_999');
+    assert.equal(
+      userHist.body.data.transactions[0].refundReason,
+      'Customer requested cancellation'
+    );
   });
 });

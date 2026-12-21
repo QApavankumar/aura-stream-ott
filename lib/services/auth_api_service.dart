@@ -515,12 +515,24 @@ class AuthApiService {
     await _storage.clearSession();
   }
 
-  Future<void> logoutAll() async {
+  Future<bool> logoutAll() async {
+    bool revokedOnServer = false;
     try {
-      await _request('POST', '/api/auth/logout-all', requiresAuth: true);
+      final token = await _storage.getAccessToken();
+      if (token != null && token.isNotEmpty) {
+        await _request(
+          'POST',
+          '/api/auth/logout-all',
+          requiresAuth: true,
+        );
+        revokedOnServer = true;
+      }
+    } catch (_) {
+      revokedOnServer = false;
     } finally {
       await _storage.clearSession();
     }
+    return revokedOnServer;
   }
 
   Future<Map<String, dynamic>> forgotPassword({required String email}) async {

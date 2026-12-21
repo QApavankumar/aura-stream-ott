@@ -69,6 +69,7 @@ const VIEWER_SYNC_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_transactions_app_user_id ON public.transactions(app_user_id)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS uq_transactions_order_id ON public.transactions(order_id) WHERE order_id IS NOT NULL`,
   `ALTER TABLE public.user_sessions ADD COLUMN IF NOT EXISTS device_name TEXT NOT NULL DEFAULT 'Web / Desktop Browser'`,
+  `ALTER TABLE public.users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS public.app_user_settings (
     user_id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
     streaming_quality TEXT NOT NULL DEFAULT 'Auto 4K HDR',

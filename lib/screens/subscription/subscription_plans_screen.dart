@@ -431,10 +431,8 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                   ),
                 ),
 
-                if (_loadingHistory || _transactions.isNotEmpty) ...[
-                  const SizedBox(height: 44),
-                  _buildBillingHistory(),
-                ],
+                const SizedBox(height: 44),
+                _buildBillingHistory(),
               ],
             ),
           ),
@@ -797,19 +795,34 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                 child: CircularProgressIndicator(color: AppColors.noirWhite),
               ),
             )
+          else if (_transactions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No payment or refund records yet.',
+                style: AppTypography.bodySmall
+                    .copyWith(color: AppColors.textMuted),
+              ),
+            )
           else
             ..._transactions.map((tx) {
-              final status = (tx['status'] ?? 'created').toString();
+              final status = (tx['status'] ?? 'pending').toString().toLowerCase();
               final planName = SubscriptionAccess.planDisplayName(
                   (tx['plan'] ?? '').toString());
               final amount = (tx['amountInr'] as num?)?.toInt() ?? 0;
               final paymentId = (tx['paymentId'] ?? tx['orderId'] ?? '—').toString();
+              final refundId = (tx['refundId'] ?? '').toString();
+              final refundAmount = (tx['refundAmountInr'] as num?)?.toInt() ?? amount;
+              final refundReason = (tx['refundReason'] ?? '').toString();
+              final refundedAt =
+                  (tx['refundedAt'] ?? '').toString().split('T').first;
               final created = (tx['createdAt'] ?? '').toString().split('T').first;
-              final statusColor = status == 'succeeded'
-                  ? kAdAccentGreen
-                  : status == 'failed'
-                      ? AppColors.error
-                      : kUpgradeAmber;
+              final statusColor = switch (status) {
+                'succeeded' => kAdAccentGreen,
+                'refunded' => const Color(0xFF60A5FA),
+                'failed' => AppColors.error,
+                _ => kUpgradeAmber,
+              };
 
               return Container(
                 margin: const EdgeInsets.only(bottom: 10),
@@ -817,9 +830,14 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                 decoration: BoxDecoration(
                   color: AppColors.cardSurface,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.glassBorder),
+                  border: Border.all(
+                    color: status == 'refunded'
+                        ? const Color(0xFF60A5FA).withValues(alpha: 0.4)
+                        : AppColors.glassBorder,
+                  ),
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: Column(
@@ -835,6 +853,24 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                             style: AppTypography.bodySmall
                                 .copyWith(color: AppColors.textMuted),
                           ),
+                          if (status == 'refunded') ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Refunded ${_formatInr(refundAmount)}${refundedAt.isNotEmpty ? ' on $refundedAt' : ''}${refundId.isNotEmpty ? ' • $refundId' : ''}',
+                              style: AppTypography.bodySmall.copyWith(
+                                color: const Color(0xFF93C5FD),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            if (refundReason.isNotEmpty)
+                              Text(
+                                'Reason: $refundReason',
+                                style: AppTypography.bodySmall.copyWith(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                          ],
                         ],
                       ),
                     ),
@@ -843,14 +879,29 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                       children: [
                         Text(
                           _formatInr(amount),
-                          style: AppTypography.titleMedium,
+                          style: AppTypography.titleMedium.copyWith(
+                            decoration: status == 'refunded'
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: status == 'refunded'
+                                ? AppColors.textMuted
+                                : Colors.white,
+                          ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          status.toUpperCase(),
-                          style: AppTypography.badge.copyWith(
-                            color: statusColor,
-                            fontSize: 10,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            status.toUpperCase(),
+                            style: AppTypography.badge.copyWith(
+                              color: statusColor,
+                              fontSize: 9.5,
+                            ),
                           ),
                         ),
                       ],
