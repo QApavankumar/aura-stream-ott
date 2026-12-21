@@ -31,6 +31,14 @@ ALTER TABLE public.subscriptions
     ALTER COLUMN user_id DROP NOT NULL;
 
 ALTER TABLE public.subscriptions
+    DROP CONSTRAINT IF EXISTS subscriptions_plan_check,
+    DROP CONSTRAINT IF EXISTS subscriptions_status_check;
+
+ALTER TABLE public.subscriptions
+    ADD CONSTRAINT subscriptions_status_check
+    CHECK (status IN ('active', 'inactive', 'cancelled', 'expired', 'trialing'));
+
+ALTER TABLE public.subscriptions
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
     ADD COLUMN IF NOT EXISTS billing_cycle TEXT NOT NULL DEFAULT 'quarterly',
     ADD COLUMN IF NOT EXISTS amount NUMERIC(10,2) NOT NULL DEFAULT 0,
@@ -69,6 +77,13 @@ CREATE TABLE IF NOT EXISTS public.transactions (
 
 ALTER TABLE public.transactions
     ALTER COLUMN user_id DROP NOT NULL;
+
+ALTER TABLE public.transactions
+    DROP CONSTRAINT IF EXISTS transactions_status_check;
+
+ALTER TABLE public.transactions
+    ADD CONSTRAINT transactions_status_check
+    CHECK (status IN ('created', 'pending', 'succeeded', 'failed', 'refunded'));
 
 ALTER TABLE public.transactions
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,

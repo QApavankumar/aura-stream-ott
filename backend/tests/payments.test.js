@@ -52,7 +52,7 @@ function createPaymentsMockPool() {
         billing_cycle: params[3],
         amount: params[4],
         currency: 'INR',
-        status: 'created',
+        status: 'pending',
         provider: 'razorpay',
         receipt: params[5],
         error_message: null,

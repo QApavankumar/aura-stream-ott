@@ -165,7 +165,7 @@ async function createRazorpayOrder(req, res, next) {
          app_user_id, order_id, plan, billing_cycle, amount, currency,
          status, provider, receipt, created_at, updated_at
        )
-       VALUES ($1, $2, $3, $4, $5, 'INR', 'created', 'razorpay', $6, NOW(), NOW())`,
+       VALUES ($1, $2, $3, $4, $5, 'INR', 'pending', 'razorpay', $6, NOW(), NOW())`,
       [req.user.id, rzData.id, plan.id, cycle.id, amountInr, receipt]
     );
 
