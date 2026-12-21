@@ -6,13 +6,14 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/auth_api_service.dart';
 import '../../widgets/common/aura_glow_button.dart';
 import '../../widgets/dialogs/add_profile_dialog.dart';
 import '../../widgets/dialogs/kids_pin_dialog.dart';
-import '../../widgets/dialogs/vip_upgrade_dialog.dart';
+import '../subscription/subscription_plans_screen.dart';
 
 /// Minimal Cinema Noir Profile & Account Settings Screen.
 /// - Displays real VIP plan & expiry from `AuthProvider` (`subscriptions`).
@@ -314,14 +315,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final isWide = width >= ResponsiveLayout.tabletBreakpoint;
 
     final isVip = authProvider.isVip;
-    final planLabel = isVip
-        ? authProvider.subscriptionPlan.replaceAll('_', ' ').toUpperCase()
-        : 'FREE TIER';
+    final planName =
+        SubscriptionAccess.planDisplayName(authProvider.subscriptionPlan);
+    final planLabel = isVip ? planName.toUpperCase() : 'MOBILE FREE';
     final expiryStr = authProvider.subscriptionExpiresAt != null
-        ? 'Valid until ${authProvider.subscriptionExpiresAt!.toLocal().toString().split(' ').first}'
+        ? '${authProvider.maxQuality} • ${authProvider.maxScreens} screens • Valid until ${authProvider.subscriptionExpiresAt!.toLocal().toString().split(' ').first}'
         : isVip
-            ? 'Active VIP Membership'
-            : 'Upgrade to unlock VIP Premieres & 4K HDR';
+            ? '${authProvider.maxQuality} • ${authProvider.maxScreens} screens • ${authProvider.isAdFree ? 'Ad-Free' : 'Ad-Supported'}'
+            : '720p HD • 1 screen • Upgrade for Top Rated & New Movies';
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -517,8 +518,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 children: [
                                   Text(
                                     isVip
-                                        ? 'Aura Stream VIP Membership'
-                                        : 'Aura Stream Free Plan',
+                                        ? 'Aura Stream $planName'
+                                        : 'Aura Stream Mobile Free',
                                     style: AppTypography.titleLarge,
                                   ),
                                   Text(
@@ -529,13 +530,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ],
                               ),
                             ),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.noirWhite,
-                                foregroundColor: AppColors.background,
+                            InkWell(
+                              onTap: () => context.push(RouteNames.subscribe),
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 18, vertical: 10),
+                                decoration: BoxDecoration(
+                                  gradient: isVip ? null : kUpgradeGradient,
+                                  color: isVip ? AppColors.noirWhite : null,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  isVip ? 'Manage Plan' : 'Upgrade',
+                                  style: TextStyle(
+                                    color: isVip
+                                        ? AppColors.background
+                                        : Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13,
+                                  ),
+                                ),
                               ),
-                              onPressed: () => VipUpgradeDialog.show(context),
-                              child: Text(isVip ? 'Manage Plan' : 'Upgrade'),
                             ),
                           ],
                         ),

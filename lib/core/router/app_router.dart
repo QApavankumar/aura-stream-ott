@@ -20,7 +20,9 @@ import '../../screens/player/video_player_screen.dart';
 import '../../models/media_item.dart';
 import '../../screens/explore/live_tv_screen.dart';
 import '../../screens/search/search_screen.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../screens/placeholders/downloads_screen.dart';
+import '../../screens/subscription/subscription_plans_screen.dart';
 import '../../screens/admin/admin_portal_screen.dart';
 
 // Navigator Keys for Root & Shell Branches
@@ -160,6 +162,10 @@ class AppRouter {
           }
           if (state.extra is Movie) {
             final movie = state.extra as Movie;
+            final auth = Provider.of<AuthProvider>(context, listen: false);
+            if (!SubscriptionAccess.canWatch(movie, isVip: auth.isVip)) {
+              return SubscriptionPlansScreen(reasonTitle: movie.title);
+            }
             final resolvedStreamUrl =
                 (movie.videoUrl != null && movie.videoUrl!.trim().isNotEmpty)
                     ? movie.videoUrl!.trim()
@@ -177,6 +183,15 @@ class AppRouter {
           }
           return const VideoPlayerScreen();
         },
+      ),
+
+      // Subscription & Razorpay Plans Screen
+      GoRoute(
+        path: RouteNames.subscribe,
+        parentNavigatorKey: rootNavigatorKey,
+        builder: (context, state) => SubscriptionPlansScreen(
+          reasonTitle: state.extra is String ? state.extra as String : null,
+        ),
       ),
 
       // Admin Portal (Protected /admin route)

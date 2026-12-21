@@ -1,24 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../providers/auth_provider.dart';
+import '../../screens/subscription/subscription_plans_screen.dart';
+import '../../services/auth_api_service.dart';
+import '../../services/razorpay_checkout.dart';
 
-/// Minimal Cinema Noir VIP Subscription & Entitlement Modal.
-/// Shown when a non-VIP user clicks Play on a VIP-exclusive title, or from Profile.
+/// Quick Razorpay Subscription Modal shown when a free user clicks a gated
+/// Top Rated / New Release / VIP title or taps Upgrade.
 class VipUpgradeDialog extends StatefulWidget {
   final String? titleContext;
+  final String? reasonLabel;
 
-  const VipUpgradeDialog({super.key, this.titleContext});
+  const VipUpgradeDialog({
+    super.key,
+    this.titleContext,
+    this.reasonLabel,
+  });
 
   static Future<bool> show(
     BuildContext context, {
     String? titleContext,
+    String? reasonLabel,
   }) async {
     final res = await showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: 0.85),
-      builder: (_) => VipUpgradeDialog(titleContext: titleContext),
+      builder: (_) => VipUpgradeDialog(
+        titleContext: titleContext,
+        reasonLabel: reasonLabel,
+      ),
     );
     return res == true;
   }
@@ -28,15 +42,16 @@ class VipUpgradeDialog extends StatefulWidget {
 }
 
 class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
-  String _selectedPlan = 'vip_monthly';
+  final AuthApiService _apiService = AuthApiService();
+  String _selectedPlan = 'premium_4k';
   bool _isSubmitting = false;
 
-  Future<void> _activate() async {
+  Future<void> _payViaRazorpay() async {
     final auth = context.read<AuthProvider>();
     if (auth.currentUser?.id == 'guest_user' || auth.currentUser == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please sign in with an account to activate VIP access.'),
+          content: Text('Please sign in with an account to subscribe.'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -44,22 +59,81 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
     }
 
     setState(() => _isSubmitting = true);
-    final ok = await auth.upgradeSubscription(_selectedPlan);
-    if (!mounted) return;
-    setState(() => _isSubmitting = false);
+    try {
+      final order = await _apiService.createRazorpayOrder(
+        plan: _selectedPlan,
+        billingCycle: 'quarterly',
+      );
+      final orderId = (order['orderId'] ?? '').toString();
+      final keyId = (order['keyId'] ?? '').toString();
+      final amountPaise = (order['amount'] as num?)?.toInt() ?? 0;
+      final currency = (order['currency'] ?? 'INR').toString();
+      final prefill = order['prefill'] is Map
+          ? Map<String, dynamic>.from(order['prefill'] as Map)
+          : <String, dynamic>{};
 
-    if (ok) {
+      final result = await openRazorpayCheckout(
+        keyId: keyId,
+        orderId: orderId,
+        amountPaise: amountPaise,
+        currency: currency,
+        title: 'Aura Stream',
+        description: _selectedPlan == 'premium_4k'
+            ? 'Premium 4K • Quarterly Plan'
+            : 'Super • Quarterly Plan',
+        prefillName: prefill['name']?.toString(),
+        prefillEmail: prefill['email']?.toString(),
+      );
+
+      if (!mounted) return;
+      if (result.cancelled) {
+        setState(() => _isSubmitting = false);
+        return;
+      }
+      if (!result.success ||
+          result.paymentId == null ||
+          result.signature == null) {
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result.errorMessage ?? 'Payment failed.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      final verified = await _apiService.verifyRazorpayPayment(
+        orderId: result.orderId ?? orderId,
+        paymentId: result.paymentId!,
+        signature: result.signature!,
+      );
+
+      if (!mounted) return;
+      final sub = verified['subscription'];
+      if (sub is Map) {
+        auth.applyVerifiedSubscription(Map<String, dynamic>.from(sub));
+      } else {
+        await auth.refreshSubscription();
+      }
+      setState(() => _isSubmitting = false);
       Navigator.pop(context, true);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Aura VIP membership activated!'),
+        SnackBar(
+          content: Text(
+            _selectedPlan == 'premium_4k'
+                ? 'Premium 4K unlocked! Enjoy ad-free streaming.'
+                : 'Super plan unlocked! Enjoy Top Rated & New Movies.',
+          ),
           backgroundColor: AppColors.success,
         ),
       );
-    } else {
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(auth.errorMessage ?? 'Could not activate VIP plan.'),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: AppColors.error,
         ),
       );
@@ -68,11 +142,13 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final amountLabel = _selectedPlan == 'premium_4k' ? '₹499' : '₹299';
+
     return Dialog(
       backgroundColor: AppColors.surfaceDark,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: AppColors.glassBorderBright),
+        side: BorderSide(color: kUpgradeAmber.withValues(alpha: 0.45)),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -84,11 +160,14 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.workspace_premium_rounded,
-                      color: AppColors.noirWhite, size: 26),
+                  const Icon(
+                    Icons.workspace_premium_rounded,
+                    color: kUpgradeAmber,
+                    size: 26,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text('Aura Stream VIP', style: AppTypography.h2),
+                    child: Text('Upgrade Aura Stream', style: AppTypography.h2),
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(context, false),
@@ -99,44 +178,69 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
               const SizedBox(height: 8),
               Text(
                 widget.titleContext != null
-                    ? '"${widget.titleContext}" is a VIP Exclusive title. Unlock unlimited 4K UHD & Dolby Atmos streams.'
-                    : 'Upgrade to unlock VIP Exclusive premieres, 4K Ultra HD, and Dolby Atmos audio.',
+                    ? '"${widget.titleContext}"${widget.reasonLabel != null ? ' (${widget.reasonLabel})' : ''} requires Super or Premium 4K.'
+                    : 'Unlock Top Rated films, New Releases, Live TV, and 4K Dolby Vision via Razorpay.',
                 style: AppTypography.bodySmall
                     .copyWith(color: AppColors.textSecondary),
               ),
               const SizedBox(height: 20),
 
               _PlanOption(
-                title: 'VIP Monthly',
-                subtitle: 'Full 4K HDR access • Renews every 30 days',
-                price: '\$9.99 / mo',
-                selected: _selectedPlan == 'vip_monthly',
-                onTap: () => setState(() => _selectedPlan = 'vip_monthly'),
+                title: 'Super',
+                subtitle: '1080p Full HD • 2 screens • Top Rated & New Movies',
+                price: '₹299 / 3 mos',
+                selected: _selectedPlan == 'super',
+                onTap: () => setState(() => _selectedPlan = 'super'),
               ),
               const SizedBox(height: 12),
               _PlanOption(
-                title: 'VIP Annual (Best Value)',
-                subtitle: 'Full 4K HDR access • 365 days',
-                price: '\$89.99 / yr',
-                selected: _selectedPlan == 'vip_annual',
-                onTap: () => setState(() => _selectedPlan = 'vip_annual'),
+                title: 'Premium 4K (Most Popular)',
+                subtitle: '4K Dolby Vision • 4 screens • Ad-Free Movies & Shows',
+                price: '₹499 / 3 mos',
+                selected: _selectedPlan == 'premium_4k',
+                onTap: () => setState(() => _selectedPlan = 'premium_4k'),
               ),
               const SizedBox(height: 22),
 
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.noirWhite,
-                  foregroundColor: AppColors.background,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
+              InkWell(
+                onTap: _isSubmitting ? null : _payViaRazorpay,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    gradient: kUpgradeGradient,
                     borderRadius: BorderRadius.circular(999),
                   ),
+                  alignment: Alignment.center,
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          'Pay $amountLabel via Razorpay',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
                 ),
-                onPressed: _isSubmitting ? null : _activate,
-                child: Text(
-                  _isSubmitting ? 'Activating...' : 'Unlock VIP Access',
-                  style: AppTypography.button
-                      .copyWith(color: AppColors.background),
+              ),
+              const SizedBox(height: 10),
+              TextButton(
+                onPressed: () {
+                  final title = widget.titleContext;
+                  Navigator.pop(context, false);
+                  context.push(RouteNames.subscribe, extra: title);
+                },
+                child: const Text(
+                  'Compare All Plans (Monthly / Quarterly / Annual)',
+                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
                 ),
               ),
             ],
@@ -173,7 +277,7 @@ class _PlanOption extends StatelessWidget {
           color: selected ? AppColors.cardSurface : AppColors.background,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected ? AppColors.noirWhite : AppColors.glassBorder,
+            color: selected ? kUpgradeAmber : AppColors.glassBorder,
             width: selected ? 1.5 : 1.0,
           ),
         ),
@@ -183,7 +287,7 @@ class _PlanOption extends StatelessWidget {
               selected
                   ? Icons.radio_button_checked_rounded
                   : Icons.radio_button_off_rounded,
-              color: selected ? AppColors.noirWhite : AppColors.textMuted,
+              color: selected ? kUpgradeAmber : AppColors.textMuted,
               size: 20,
             ),
             const SizedBox(width: 12),
@@ -203,7 +307,7 @@ class _PlanOption extends StatelessWidget {
             Text(
               price,
               style: AppTypography.titleMedium
-                  .copyWith(color: AppColors.noirWhite),
+                  .copyWith(color: selected ? kUpgradeAmber : AppColors.noirWhite),
             ),
           ],
         ),

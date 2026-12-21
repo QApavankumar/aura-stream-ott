@@ -8,8 +8,10 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/content_filter.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../models/media_item.dart';
 import '../../models/user_profile.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
 import '../../widgets/common/cinema_image.dart';
@@ -541,6 +543,11 @@ class _SearchPosterTileState extends State<_SearchPosterTile> {
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
+    bool isVip = false;
+    try {
+      isVip = context.watch<AuthProvider>().isVip;
+    } catch (_) {}
+    final isLocked = !SubscriptionAccess.canWatch(m, isVip: isVip);
     final badgeText = (m.badge ?? '').trim();
 
     return Tooltip(
@@ -577,6 +584,70 @@ class _SearchPosterTileState extends State<_SearchPosterTile> {
                       fit: BoxFit.cover,
                     ),
                   ),
+
+                  // Subscription / FREE badge (top-left)
+                  if (!m.isLiveMatch && isLocked)
+                    Positioned(
+                      top: 7,
+                      left: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xD90E0E13),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color:
+                                const Color(0xFFF59E0B).withValues(alpha: 0.78),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.lock_rounded,
+                              size: 9,
+                              color: Color(0xFFF59E0B),
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              SubscriptionAccess.lockBadgeLabel(m),
+                              style: const TextStyle(
+                                color: Color(0xFFFDE68A),
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (!m.isLiveMatch &&
+                      !SubscriptionAccess.requiresSubscription(m))
+                    Positioned(
+                      top: 7,
+                      left: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2.5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.76),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color:
+                                const Color(0xFF34D399).withValues(alpha: 0.65),
+                          ),
+                        ),
+                        child: const Text(
+                          'FREE',
+                          style: TextStyle(
+                            color: Color(0xFF34D399),
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Bottom release/feature badge if present on catalog record
                   if (badgeText.isNotEmpty)

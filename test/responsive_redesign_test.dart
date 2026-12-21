@@ -169,9 +169,38 @@ void main() {
 
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text('Chrono Horizon: Void Odyssey'), findsOneWidget);
-        expect(find.text('Play Now'), findsOneWidget);
+        expect(find.text('Subscribe to Watch'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('Renders free MovieDetailScreen with Play Now CTA', (tester) async {
+      const freeClassic = Movie(
+        id: 'mov_free',
+        title: 'Vintage Classic',
+        synopsis: 'Free catalog movie test.',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Drama'],
+        rating: '7.4',
+        year: '2021',
+        maturityRating: 'UA 13+',
+        duration: '1h 58m',
+      );
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => AuthProvider()),
+            ChangeNotifierProvider(create: (_) => ProfileProvider()),
+          ],
+          child: const MaterialApp(
+            home: MovieDetailScreen(item: freeClassic),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Play Now'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

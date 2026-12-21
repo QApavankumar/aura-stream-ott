@@ -38,6 +38,11 @@ const env = {
   // Optional HTTPS email APIs (recommended for cloud hosts like Render Free that block/throttle SMTP ports)
   resendApiKey: process.env.RESEND_API_KEY || '',
   brevoApiKey: process.env.BREVO_API_KEY || '',
+
+  // Razorpay Payment Gateway (server-side only — secret must NEVER reach Flutter/web client)
+  razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
+  razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
 };
 
 module.exports = env;

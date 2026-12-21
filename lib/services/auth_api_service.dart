@@ -334,6 +334,70 @@ class AuthApiService {
     return sub is Map ? Map<String, dynamic>.from(sub) : {};
   }
 
+  // ---- Razorpay Payment Gateway & Billing Lifecycle ----
+
+  Future<Map<String, dynamic>> getPaymentPlans() async {
+    final res = await _request('GET', '/api/payments/plans');
+    final data = res['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : {};
+  }
+
+  Future<Map<String, dynamic>> createRazorpayOrder({
+    required String plan,
+    required String billingCycle,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/payments/razorpay/create-order',
+      requiresAuth: true,
+      body: {
+        'plan': plan,
+        'billingCycle': billingCycle,
+      },
+    );
+    final data = res['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : {};
+  }
+
+  Future<Map<String, dynamic>> verifyRazorpayPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    final res = await _request(
+      'POST',
+      '/api/payments/razorpay/verify',
+      requiresAuth: true,
+      body: {
+        'razorpay_order_id': orderId,
+        'razorpay_payment_id': paymentId,
+        'razorpay_signature': signature,
+      },
+    );
+    final data = res['data'];
+    return data is Map ? Map<String, dynamic>.from(data) : {};
+  }
+
+  Future<List<Map<String, dynamic>>> getPaymentHistory() async {
+    final res = await _request(
+      'GET',
+      '/api/payments/history',
+      requiresAuth: true,
+    );
+    final raw = (res['data']?['transactions'] as List?) ?? [];
+    return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<Map<String, dynamic>> cancelSubscription() async {
+    final res = await _request(
+      'POST',
+      '/api/payments/cancel',
+      requiresAuth: true,
+    );
+    final sub = res['data']?['subscription'];
+    return sub is Map ? Map<String, dynamic>.from(sub) : {};
+  }
+
   Future<Map<String, dynamic>> signup({
     required String fullName,
     required String username,

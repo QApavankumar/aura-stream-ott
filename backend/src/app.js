@@ -5,6 +5,7 @@ const env = require('./config/env');
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const viewerRoutes = require('./routes/viewerRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 
 const app = express();
 
@@ -37,7 +38,19 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: '64kb' }));
+app.use(
+  express.json({
+    limit: '64kb',
+    verify: (req, _res, buf) => {
+      if (
+        req.originalUrl &&
+        req.originalUrl.startsWith('/api/payments/razorpay/webhook')
+      ) {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
+  })
+);
 
 app.get('/health', (_req, res) => {
   res.status(200).json({ success: true, status: 'ok', service: 'aura-stream-auth' });
@@ -46,6 +59,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/viewer', viewerRoutes);
+app.use('/api/payments', paymentRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: 'Endpoint not found.' });

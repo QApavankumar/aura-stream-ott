@@ -3,6 +3,7 @@ import 'package:aura_stream/models/auth_state.dart';
 import 'package:aura_stream/models/media_item.dart';
 import 'package:aura_stream/models/user_profile.dart';
 import 'package:aura_stream/core/utils/content_filter.dart';
+import 'package:aura_stream/core/utils/subscription_access.dart';
 import 'package:aura_stream/providers/auth_provider.dart';
 import 'package:aura_stream/providers/profile_provider.dart';
 import 'package:aura_stream/core/constants/app_constants.dart';
@@ -166,6 +167,86 @@ void main() {
 
       expect(ContentFilter.isAllowedForProfile(teenFilm, teenProfile), isTrue);
       expect(ContentFilter.isAllowedForProfile(adultFilm, teenProfile), isFalse);
+    });
+  });
+
+  group('SubscriptionAccess - Top Rated & New Movies Gating Tests', () {
+    test('Free classic movie plays without subscription', () {
+      const classicFree = Movie(
+        id: 'c1',
+        title: 'Classic Drama',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Drama'],
+        rating: '7.4',
+        year: '2021',
+        maturityRating: 'UA 13+',
+        duration: '2h 05m',
+      );
+      expect(SubscriptionAccess.requiresSubscription(classicFree), isFalse);
+      expect(SubscriptionAccess.canWatch(classicFree, isVip: false), isTrue);
+    });
+
+    test('Top Rated (>= 8.5) and New Release (>= 2025) movies require subscription', () {
+      const topRated = Movie(
+        id: 't1',
+        title: 'Masterpiece Film',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Drama'],
+        rating: '9.1',
+        year: '2020',
+        maturityRating: 'UA 16+',
+        duration: '2h 30m',
+      );
+      const newRelease = Movie(
+        id: 'n1',
+        title: 'Brand New Action',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Action'],
+        rating: '7.2',
+        year: '2026',
+        maturityRating: 'UA 13+',
+        duration: '2h 12m',
+      );
+      const explicitFree = Movie(
+        id: 'f1',
+        title: 'Free Premiere Highlight',
+        synopsis: '',
+        backdropUrl: '',
+        posterUrl: '',
+        genres: ['Comedy'],
+        rating: '8.9',
+        year: '2026',
+        maturityRating: 'ALL',
+        duration: '1h 45m',
+        badge: 'FREE',
+      );
+
+      expect(SubscriptionAccess.requiresSubscription(topRated), isTrue);
+      expect(SubscriptionAccess.lockBadgeLabel(topRated), equals('TOP RATED'));
+      expect(SubscriptionAccess.canWatch(topRated, isVip: false), isFalse);
+      expect(SubscriptionAccess.canWatch(topRated, isVip: true), isTrue);
+
+      expect(SubscriptionAccess.requiresSubscription(newRelease), isTrue);
+      expect(SubscriptionAccess.lockBadgeLabel(newRelease), equals('NEW'));
+      expect(SubscriptionAccess.canWatch(newRelease, isVip: false), isFalse);
+      expect(SubscriptionAccess.canWatch(newRelease, isVip: true), isTrue);
+
+      expect(SubscriptionAccess.requiresSubscription(explicitFree), isFalse);
+      expect(SubscriptionAccess.canWatch(explicitFree, isVip: false), isTrue);
+    });
+
+    test('Maps plan IDs to Aura Stream tier names', () {
+      expect(SubscriptionAccess.planDisplayName('mobile_free'), equals('Mobile Free'));
+      expect(SubscriptionAccess.planDisplayName('super'), equals('Super'));
+      expect(SubscriptionAccess.planDisplayName('premium_4k'), equals('Premium 4K'));
+      expect(SubscriptionAccess.isPremium4k('premium_4k'), isTrue);
+      expect(SubscriptionAccess.isPremium4k('super'), isFalse);
     });
   });
 }

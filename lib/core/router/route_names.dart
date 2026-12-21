@@ -18,5 +18,6 @@ class RouteNames {
   // Standalone Fullscreen Overlays
   static const String player = '/player';
   static const String movieDetail = '/movie/:id';
+  static const String subscribe = '/subscribe';
   static const String admin = '/admin';
 }

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/utils/content_filter.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
@@ -18,6 +19,7 @@ import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 import '../../widgets/feed/media_carousel_section.dart';
 import '../../widgets/feed/modern_top_app_bar.dart';
 import '../details/movie_detail_screen.dart';
+import '../subscription/subscription_plans_screen.dart';
 
 /// Shared notifier allowing Desktop navbar (`Home | Cinema`) to filter Home feed.
 final ValueNotifier<String> homeFeedFilterNotifier = ValueNotifier<String>('Home');
@@ -189,15 +191,14 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
   }
 
   Future<void> _playMovie(Movie movie) async {
-    if (movie.isVip) {
-      final auth = context.read<AuthProvider>();
-      if (!auth.isVip) {
-        final unlocked = await VipUpgradeDialog.show(
-          context,
-          titleContext: movie.title,
-        );
-        if (!unlocked || !mounted) return;
-      }
+    final auth = context.read<AuthProvider>();
+    if (!SubscriptionAccess.canWatch(movie, isVip: auth.isVip)) {
+      final unlocked = await VipUpgradeDialog.show(
+        context,
+        titleContext: movie.title,
+        reasonLabel: SubscriptionAccess.lockReason(movie),
+      );
+      if (!unlocked || !mounted) return;
     }
     if (widget.onPlayMovie != null) {
       widget.onPlayMovie!(movie);
@@ -484,6 +485,84 @@ class _HomeScreenFeedState extends State<HomeScreenFeed> {
                       },
                     ),
 
+                    // Mobile Top Overlay: Brand wordmark + Upgrade pill
+                    if (isMobile && !widget.showAppBar)
+                      Positioned(
+                        top: MediaQuery.of(context).padding.top + 10,
+                        left: hPad,
+                        right: hPad,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'AURA',
+                              style: AppTypography.brandLogo(
+                                fontSize: 18,
+                                letterSpacing: 4,
+                              ),
+                            ),
+                            Builder(
+                              builder: (ctx) {
+                                final auth = ctx.watch<AuthProvider>();
+                                final isPrem = auth.isVip &&
+                                    SubscriptionAccess.isPremium4k(
+                                        auth.subscriptionPlan);
+                                return GestureDetector(
+                                  onTap: () =>
+                                      ctx.push(RouteNames.subscribe),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      gradient:
+                                          isPrem ? null : kUpgradeGradient,
+                                      color: isPrem
+                                          ? kUpgradeAmber.withValues(alpha: 0.2)
+                                          : null,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: isPrem
+                                          ? Border.all(color: kUpgradeAmber)
+                                          : null,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isPrem
+                                              ? Icons.workspace_premium_rounded
+                                              : Icons.auto_awesome_rounded,
+                                          size: 13,
+                                          color: isPrem
+                                              ? kUpgradeAmber
+                                              : Colors.white,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          !auth.isVip
+                                              ? 'Upgrade'
+                                              : isPrem
+                                                  ? 'Premium'
+                                                  : 'Upgrade 4K',
+                                          style: TextStyle(
+                                            color: isPrem
+                                                ? kUpgradeAmber
+                                                : Colors.white,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+
                     // Compact Bottom-Right Hero Thumbnail Carousel Strip (`< [thumbs] >`)
                     if (heroSlides.length > 1)
                       Positioned(
@@ -606,6 +685,8 @@ class _HeroSlideView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final auth = context.watch<AuthProvider>();
+    final isLocked = !SubscriptionAccess.canWatch(movie, isVip: auth.isVip);
     final contentMaxWidth = isMobile
         ? double.infinity
         : (width < 1024 ? 420.0 : 600.0);
@@ -632,25 +713,57 @@ class _HeroSlideView extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Featured pill
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.glassBorderBright),
-                      ),
-                      child: Text(
-                        (movie.badge ?? '').isNotEmpty
-                            ? movie.badge!.toUpperCase()
-                            : 'FEATURED PREMIERE',
-                        style: AppTypography.badge.copyWith(
-                          color: AppColors.noirWhite,
-                          fontSize: 10,
-                          letterSpacing: 1.2,
+                    // Featured + Subscription pill row
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.glassBorderBright),
+                          ),
+                          child: Text(
+                            (movie.badge ?? '').isNotEmpty
+                                ? movie.badge!.toUpperCase()
+                                : 'FEATURED PREMIERE',
+                            style: AppTypography.badge.copyWith(
+                              color: AppColors.noirWhite,
+                              fontSize: 10,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (isLocked)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              gradient: kUpgradeGradient,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.lock_rounded,
+                                    size: 11, color: Colors.black),
+                                const SizedBox(width: 4),
+                                Text(
+                                  SubscriptionAccess.lockBadgeLabel(movie),
+                                  style: AppTypography.badge.copyWith(
+                                    color: Colors.black,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 12),
 
@@ -727,7 +840,9 @@ class _HeroSlideView extends StatelessWidget {
                       children: [
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.noirWhite,
+                            backgroundColor: isLocked
+                                ? kUpgradeAmber
+                                : AppColors.noirWhite,
                             foregroundColor: AppColors.background,
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 20, vertical: 13),
@@ -736,9 +851,14 @@ class _HeroSlideView extends StatelessWidget {
                             ),
                           ),
                           onPressed: onPlay,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                          icon: Icon(
+                            isLocked
+                                ? Icons.lock_open_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 20,
+                          ),
                           label: Text(
-                            'Play Now',
+                            isLocked ? 'Subscribe to Watch' : 'Play Now',
                             style: AppTypography.button.copyWith(
                               color: AppColors.background,
                             ),

@@ -20,7 +20,11 @@ class AuthProvider extends ChangeNotifier {
   bool _sessionRestored = false;
   bool _isVip = false;
   bool _isAdmin = false;
-  String _subscriptionPlan = 'free';
+  String _subscriptionPlan = 'mobile_free';
+  String _billingCycle = 'quarterly';
+  String _maxQuality = '720p HD';
+  int _maxScreens = 1;
+  bool _isAdFree = false;
   DateTime? _subscriptionExpiresAt;
 
   AuthStatus get status => _status;
@@ -35,6 +39,10 @@ class AuthProvider extends ChangeNotifier {
   bool get isVip => _isVip;
   bool get isAdmin => _isAdmin;
   String get subscriptionPlan => _subscriptionPlan;
+  String get billingCycle => _billingCycle;
+  String get maxQuality => _maxQuality;
+  int get maxScreens => _maxScreens;
+  bool get isAdFree => _isAdFree;
   DateTime? get subscriptionExpiresAt => _subscriptionExpiresAt;
 
   AuthProvider() {
@@ -538,8 +546,27 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     _isVip = false;
     _isAdmin = false;
-    _subscriptionPlan = 'free';
+    _subscriptionPlan = 'mobile_free';
+    _billingCycle = 'quarterly';
+    _maxQuality = '720p HD';
+    _maxScreens = 1;
+    _isAdFree = false;
     _subscriptionExpiresAt = null;
+    notifyListeners();
+  }
+
+  void applyVerifiedSubscription(Map<String, dynamic> sub) {
+    _isVip = sub['isVip'] == true;
+    _subscriptionPlan = (sub['plan'] ?? 'mobile_free').toString();
+    _billingCycle = (sub['billing_cycle'] ?? 'quarterly').toString();
+    _maxQuality = (sub['maxQuality'] ?? sub['max_quality'] ?? '720p HD').toString();
+    _maxScreens = (sub['maxScreens'] ?? sub['max_screens'] ?? 1) is num
+        ? ((sub['maxScreens'] ?? sub['max_screens']) as num).toInt()
+        : 1;
+    _isAdFree = sub['isAdFree'] == true || sub['is_ad_free'] == true;
+    _subscriptionExpiresAt = sub['expires_at'] != null
+        ? DateTime.tryParse(sub['expires_at'].toString())
+        : null;
     notifyListeners();
   }
 
@@ -547,12 +574,7 @@ class AuthProvider extends ChangeNotifier {
     try {
       if (await _apiService.hasNodeSession()) {
         final sub = await _apiService.getSubscription();
-        _isVip = sub['isVip'] == true;
-        _subscriptionPlan = (sub['plan'] ?? 'free').toString();
-        _subscriptionExpiresAt = sub['expires_at'] != null
-            ? DateTime.tryParse(sub['expires_at'].toString())
-            : null;
-        notifyListeners();
+        applyVerifiedSubscription(sub);
       }
     } catch (_) {}
   }
@@ -560,12 +582,19 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> upgradeSubscription(String plan) async {
     try {
       final sub = await _apiService.upgradeSubscription(plan);
-      _isVip = sub['isVip'] == true;
-      _subscriptionPlan = (sub['plan'] ?? plan).toString();
-      _subscriptionExpiresAt = sub['expires_at'] != null
-          ? DateTime.tryParse(sub['expires_at'].toString())
-          : null;
+      applyVerifiedSubscription(sub);
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
       notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> cancelToFreePlan() async {
+    try {
+      final sub = await _apiService.cancelSubscription();
+      applyVerifiedSubscription(sub);
       return true;
     } catch (e) {
       _errorMessage = e.toString().replaceFirst('Exception: ', '');
@@ -587,7 +616,11 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     _isVip = false;
     _isAdmin = false;
-    _subscriptionPlan = 'free';
+    _subscriptionPlan = 'mobile_free';
+    _billingCycle = 'quarterly';
+    _maxQuality = '720p HD';
+    _maxScreens = 1;
+    _isAdFree = false;
     _subscriptionExpiresAt = null;
     notifyListeners();
   }

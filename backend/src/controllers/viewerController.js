@@ -491,30 +491,23 @@ async function revokeSessionById(req, res, next) {
 // 6. VIP SUBSCRIPTION STATUS & UPGRADE
 // ============================================================================
 
+const { formatSubscriptionRecord } = require('../config/plans');
+
 async function getSubscription(req, res, next) {
   try {
     const row = await query(
-      `SELECT id, plan, status, expires_at, created_at
+      `SELECT id, plan, billing_cycle, status, provider, amount, currency,
+              max_quality, max_screens, is_ad_free, order_id, payment_id, expires_at, created_at
        FROM public.subscriptions
        WHERE app_user_id = $1
        ORDER BY created_at DESC
        LIMIT 1`,
       [req.user.id]
     );
-    const sub = row.rows[0] || {
-      plan: 'free',
-      status: 'inactive',
-      expires_at: null,
-    };
-    const isVip =
-      sub.status === 'active' &&
-      sub.plan !== 'free' &&
-      (sub.expires_at === null || new Date(sub.expires_at) > new Date());
-
     return res.status(200).json({
       success: true,
       data: {
-        subscription: { ...sub, isVip },
+        subscription: formatSubscriptionRecord(row.rows[0]),
       },
     });
   } catch (err) {
@@ -524,41 +517,43 @@ async function getSubscription(req, res, next) {
 
 async function upgradeSubscription(req, res, next) {
   try {
-    const plan = String(req.body?.plan || '').trim();
-    if (!['free', 'vip_monthly', 'vip_annual'].includes(plan)) {
+    const plan = String(req.body?.plan || '').trim().toLowerCase();
+    if (!['free', 'mobile_free', 'super', 'premium_4k', 'vip_monthly', 'vip_annual'].includes(plan)) {
       return res.status(400).json({
         success: false,
         message: 'Invalid subscription plan.',
       });
     }
 
-    const days = plan === 'vip_annual' ? 365 : 30;
-    const status = plan === 'free' ? 'inactive' : 'active';
-    const expiresAt =
-      plan === 'free'
-        ? null
-        : new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    // Security: paid tiers MUST go through verified Razorpay checkout, never free self-upgrade.
+    if (plan !== 'free' && plan !== 'mobile_free') {
+      return res.status(402).json({
+        success: false,
+        message:
+          'Payment required. Complete checkout via /api/payments/razorpay/create-order.',
+      });
+    }
 
     await query(`DELETE FROM public.subscriptions WHERE app_user_id = $1`, [
       req.user.id,
     ]);
 
     const inserted = await query(
-      `INSERT INTO public.subscriptions (app_user_id, plan, status, provider, expires_at)
-       VALUES ($1, $2, $3, 'self_upgrade', $4)
-       RETURNING id, plan, status, expires_at, created_at`,
-      [req.user.id, plan, status, expiresAt]
+      `INSERT INTO public.subscriptions (
+         app_user_id, plan, billing_cycle, status, provider, amount, currency,
+         max_quality, max_screens, is_ad_free, expires_at, updated_at
+       )
+       VALUES ($1, 'mobile_free', 'quarterly', 'inactive', 'self_downgrade', 0, 'INR', '720p HD', 1, FALSE, NULL, NOW())
+       RETURNING id, plan, billing_cycle, status, provider, amount, currency,
+                 max_quality, max_screens, is_ad_free, expires_at, created_at`,
+      [req.user.id]
     );
 
-    const sub = inserted.rows[0];
     return res.status(200).json({
       success: true,
-      message:
-        plan === 'free'
-          ? 'Switched to Free tier.'
-          : 'VIP membership activated!',
+      message: 'Switched to Mobile Free tier.',
       data: {
-        subscription: { ...sub, isVip: status === 'active' },
+        subscription: formatSubscriptionRecord(inserted.rows[0]),
       },
     });
   } catch (err) {

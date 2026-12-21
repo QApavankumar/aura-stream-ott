@@ -6,8 +6,11 @@ import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/subscription_access.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../home/home_feed_screen.dart';
+import '../subscription/subscription_plans_screen.dart';
 import '../../widgets/glass_dock/dock_item.dart';
 import '../../widgets/glass_dock/floating_frosted_dock.dart';
 
@@ -147,6 +150,13 @@ class _NoirDesktopNavBar extends StatelessWidget {
     final topPad = MediaQuery.of(context).padding.top;
     final hPad = ResponsiveLayout.horizontalPadding(width);
     final activeProfile = context.watch<ProfileProvider>().activeProfile;
+    final auth = context.watch<AuthProvider>();
+    final isPremium4k = auth.isVip && SubscriptionAccess.isPremium4k(auth.subscriptionPlan);
+    final upgradeLabel = !auth.isVip
+        ? 'Upgrade'
+        : isPremium4k
+            ? 'Premium'
+            : 'Upgrade 4K';
     final avatarText = (activeProfile?.name.isNotEmpty ?? false)
         ? activeProfile!.name[0].toUpperCase()
         : 'A';
@@ -230,6 +240,55 @@ class _NoirDesktopNavBar extends StatelessWidget {
               ),
 
               const Spacer(),
+
+              // Upgrade / Plan pill (beside profile avatar)
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => context.push(RouteNames.subscribe),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: isPremium4k ? null : kUpgradeGradient,
+                      color: isPremium4k
+                          ? kUpgradeAmber.withValues(alpha: 0.16)
+                          : null,
+                      borderRadius: BorderRadius.circular(999),
+                      border: isPremium4k
+                          ? Border.all(
+                              color: kUpgradeAmber.withValues(alpha: 0.65),
+                            )
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isPremium4k
+                              ? Icons.workspace_premium_rounded
+                              : Icons.auto_awesome_rounded,
+                          size: 14,
+                          color: isPremium4k ? kUpgradeAmber : Colors.white,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          upgradeLabel,
+                          style: TextStyle(
+                            color: isPremium4k ? kUpgradeAmber : Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
 
               // Account Avatar (top-right)
               MouseRegion(

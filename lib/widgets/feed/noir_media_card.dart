@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../models/media_item.dart';
+import '../../providers/auth_provider.dart';
 import '../common/cinema_image.dart';
 
 /// Reusable Minimal Cinema Noir Content Card.
@@ -42,6 +45,11 @@ class _NoirMediaCardState extends State<NoirMediaCard> {
   @override
   Widget build(BuildContext context) {
     final m = widget.movie;
+    bool isVip = false;
+    try {
+      isVip = context.watch<AuthProvider>().isVip;
+    } catch (_) {}
+    final isLocked = !SubscriptionAccess.canWatch(m, isVip: isVip);
     final imgUrl = widget.isLandscape
         ? (m.backdropUrl.isNotEmpty ? m.backdropUrl : m.cardPosterUrl)
         : m.cardPosterUrl;
@@ -149,22 +157,57 @@ class _NoirMediaCardState extends State<NoirMediaCard> {
                                   ),
                                 ),
                               ),
-                            if (m.isVip)
+                            if (isLocked)
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 7, vertical: 3),
+                                    horizontal: 6, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.78),
+                                  color: const Color(0xD90E0E13),
                                   borderRadius: BorderRadius.circular(5),
                                   border: Border.all(
-                                    color: AppColors.noirWhite.withValues(alpha: 0.5),
+                                    color: const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.78),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.lock_rounded,
+                                      size: 9,
+                                      color: Color(0xFFF59E0B),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      SubscriptionAccess.lockBadgeLabel(m),
+                                      style: AppTypography.badge.copyWith(
+                                        color: const Color(0xFFFDE68A),
+                                        fontSize: 8.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (!m.isLiveMatch &&
+                                !SubscriptionAccess.requiresSubscription(m))
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.76),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(
+                                    color: const Color(0xFF34D399)
+                                        .withValues(alpha: 0.65),
                                   ),
                                 ),
                                 child: Text(
-                                  'VIP',
+                                  'FREE',
                                   style: AppTypography.badge.copyWith(
-                                    color: AppColors.noirWhite,
-                                    fontSize: 9,
+                                    color: const Color(0xFF34D399),
+                                    fontSize: 8.5,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               )

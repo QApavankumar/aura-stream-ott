@@ -322,8 +322,14 @@ describe('Aura Stream Viewer Sync APIs (/api/viewer)', () => {
       .post('/api/viewer/subscription/upgrade')
       .set('Authorization', `Bearer ${token}`)
       .send({ plan: 'vip_annual' });
-    assert.equal(subVip.status, 200);
-    assert.equal(subVip.body.data.subscription.isVip, true);
+    assert.equal(subVip.status, 402);
+
+    const subFreeDowngrade = await request(app)
+      .post('/api/viewer/subscription/upgrade')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'mobile_free' });
+    assert.equal(subFreeDowngrade.status, 200);
+    assert.equal(subFreeDowngrade.body.data.subscription.isVip, false);
   });
 
   it('persists and returns per-episode watch history resume state (seasonNumber & episodeNumber)', async () => {

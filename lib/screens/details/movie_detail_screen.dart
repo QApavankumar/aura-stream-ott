@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../core/responsive/responsive_layout.dart';
 import '../../core/router/route_names.dart';
 import '../../core/utils/content_filter.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../models/media_item.dart';
@@ -18,6 +19,7 @@ import '../../widgets/common/responsive_hero_artwork.dart';
 import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 import '../../widgets/feed/media_carousel_section.dart';
 import '../player/video_player_screen.dart';
+import '../subscription/subscription_plans_screen.dart';
 
 /// Minimal Cinema Noir Movie & Series Detail Screen for Aura Stream.
 /// - Top-weighted hero artwork (`Alignment(0, -0.78)`) so actor faces & heads are never cropped.
@@ -151,15 +153,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
     final target = movie ?? _resolvedMovie;
     if (target == null) return;
 
-    if (target.isVip) {
-      final auth = context.read<AuthProvider>();
-      if (!auth.isVip) {
-        final unlocked = await VipUpgradeDialog.show(
-          context,
-          titleContext: target.title,
-        );
-        if (!unlocked || !mounted) return;
-      }
+    final auth = context.read<AuthProvider>();
+    if (!SubscriptionAccess.canWatch(target, isVip: auth.isVip)) {
+      final unlocked = await VipUpgradeDialog.show(
+        context,
+        titleContext: target.title,
+        reasonLabel: SubscriptionAccess.lockReason(target),
+      );
+      if (!unlocked || !mounted) return;
     }
 
     if (widget.onPlayPressed != null) {
@@ -778,31 +779,69 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
   }
 
   Widget _buildActionButtons(Movie media, {required bool isMobile}) {
-    final playButton = SizedBox(
-      height: 46,
-      width: isMobile ? double.infinity : null,
-      child: FilledButton.icon(
-        onPressed: () => _playMovie(media),
-        icon: const Icon(Icons.play_arrow_rounded,
-            color: AppColors.background, size: 24),
-        label: const Text(
-          'Play Now',
-          style: TextStyle(
-            color: AppColors.background,
-            fontWeight: FontWeight.w700,
-            fontSize: 14,
-          ),
-        ),
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.noirWhite,
-          foregroundColor: AppColors.background,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          shape: RoundedRectangleBorder(
+    final auth = context.watch<AuthProvider>();
+    final isLocked = !SubscriptionAccess.canWatch(media, isVip: auth.isVip);
+
+    final playButton = isLocked
+        ? InkWell(
+            onTap: () => _playMovie(media),
             borderRadius: BorderRadius.circular(999),
-          ),
-        ),
-      ),
-    );
+            child: Container(
+              height: 46,
+              width: isMobile ? double.infinity : null,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              decoration: BoxDecoration(
+                gradient: kUpgradeGradient,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.lock_open_rounded, color: Colors.white, size: 20),
+                  SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Subscribe to Watch',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        : SizedBox(
+            height: 46,
+            width: isMobile ? double.infinity : null,
+            child: FilledButton.icon(
+              onPressed: () => _playMovie(media),
+              icon: const Icon(Icons.play_arrow_rounded,
+                  color: AppColors.background, size: 24),
+              label: const Text(
+                'Play Now',
+                style: TextStyle(
+                  color: AppColors.background,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.noirWhite,
+                foregroundColor: AppColors.background,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+          );
 
     final secondaryActions = Wrap(
       spacing: 10,
@@ -850,10 +889,35 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       ],
     );
 
+    final entitlementStrip = isLocked
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.auto_awesome_rounded,
+                    size: 14, color: kUpgradeAmber),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '${SubscriptionAccess.lockReason(media)} • Included in Super & Premium 4K',
+                    style: AppTypography.bodySmall.copyWith(
+                      color: const Color(0xFFFDE68A),
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        : const SizedBox.shrink();
+
     if (isMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          entitlementStrip,
           playButton,
           const SizedBox(height: 10),
           secondaryActions,
@@ -861,13 +925,19 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
       );
     }
 
-    return Wrap(
-      spacing: 12,
-      runSpacing: 10,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        playButton,
-        secondaryActions,
+        entitlementStrip,
+        Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            playButton,
+            secondaryActions,
+          ],
+        ),
       ],
     );
   }
@@ -1079,15 +1149,14 @@ class _MovieDetailScreenState extends State<MovieDetailScreen> {
         if (parent != null &&
             episode.videoUrl != null &&
             episode.videoUrl!.trim().isNotEmpty) {
-          if (parent.isVip) {
-            final auth = context.read<AuthProvider>();
-            if (!auth.isVip) {
-              final unlocked = await VipUpgradeDialog.show(
-                context,
-                titleContext: parent.title,
-              );
-              if (!unlocked || !mounted) return;
-            }
+          final auth = context.read<AuthProvider>();
+          if (!SubscriptionAccess.canWatch(parent, isVip: auth.isVip)) {
+            final unlocked = await VipUpgradeDialog.show(
+              context,
+              titleContext: parent.title,
+              reasonLabel: SubscriptionAccess.lockReason(parent),
+            );
+            if (!unlocked || !mounted) return;
           }
 
           final entries = <PlayerPlaylistEntry>[];
