@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../core/config/api_config.dart';
 import '../core/config/supabase_config.dart';
 
 /// Admin Backend Service for Aura Stream.
@@ -357,5 +360,82 @@ class SupabaseAdminService {
       'value': settings,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
+  }
+
+  // =========================================================================
+  // 8. ADMIN REVENUE, ALL PAYMENTS & RAZORPAY REFUNDS (via Node.js Backend)
+  // =========================================================================
+
+  String _requireAdminAccessToken() {
+    final token = _client?.auth.currentSession?.accessToken;
+    if (token == null || token.isEmpty) {
+      throw Exception('Admin session expired. Please sign in again.');
+    }
+    return token;
+  }
+
+  String get _backendBaseUrl =>
+      ApiConfig.authBaseUrl.replaceAll(RegExp(r'/$'), '');
+
+  Future<Map<String, dynamic>> fetchAdminRevenueTransactions({
+    String status = 'all',
+    String search = '',
+  }) async {
+    final token = _requireAdminAccessToken();
+    final uri = Uri.parse('$_backendBaseUrl/api/payments/admin/transactions')
+        .replace(queryParameters: {
+      'status': status,
+      if (search.trim().isNotEmpty) 'search': search.trim(),
+    });
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    ).timeout(const Duration(seconds: 45));
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode >= 400 || decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Failed to load revenue records.',
+      );
+    }
+    return Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  Future<Map<String, dynamic>> issueAdminRefund({
+    required String transactionId,
+    String? reason,
+    bool revokeSubscription = true,
+  }) async {
+    final token = _requireAdminAccessToken();
+    final uri = Uri.parse('$_backendBaseUrl/api/payments/admin/refund');
+
+    final response = await http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'transactionId': transactionId,
+            if (reason != null && reason.trim().isNotEmpty)
+              'reason': reason.trim(),
+            'revokeSubscription': revokeSubscription,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode >= 400 || decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Refund request failed.',
+      );
+    }
+    return decoded;
   }
 }

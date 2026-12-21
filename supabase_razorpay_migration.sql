@@ -99,6 +99,11 @@ ALTER TABLE public.transactions
     ADD COLUMN IF NOT EXISTS receipt TEXT,
     ADD COLUMN IF NOT EXISTS error_message TEXT,
     ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS refund_id TEXT,
+    ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(10,2) DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS refund_reason TEXT,
+    ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS refunded_by UUID,
     ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
 CREATE INDEX IF NOT EXISTS idx_transactions_app_user_id ON public.transactions(app_user_id);

@@ -428,13 +428,32 @@ async function handleRazorpayWebhook(req, res, next) {
              payment_id = COALESCE(NULLIF($2, ''), payment_id),
              error_message = $3,
              updated_at = NOW()
-         WHERE order_id = $1 AND status <> 'succeeded'`,
+         WHERE order_id = $1 AND status <> 'succeeded' AND status <> 'refunded'`,
         [
           orderId,
           paymentId,
           paymentEntity?.error_description || 'Payment failed at gateway.',
         ]
       );
+    } else if (event === 'refund.processed' || event === 'refund.created') {
+      const refundEntity = req.body?.payload?.refund?.entity;
+      const refundPaymentId = refundEntity?.payment_id || paymentId || '';
+      const refundId = refundEntity?.id || '';
+      const refundAmtInr = refundEntity?.amount
+        ? Number(refundEntity.amount) / 100
+        : null;
+      if (refundPaymentId) {
+        await query(
+          `UPDATE public.transactions
+           SET status = 'refunded',
+               refund_id = COALESCE(NULLIF($2, ''), refund_id),
+               refund_amount = COALESCE($3, amount),
+               refunded_at = COALESCE(refunded_at, NOW()),
+               updated_at = NOW()
+           WHERE payment_id = $1 AND status = 'succeeded'`,
+          [refundPaymentId, refundId, refundAmtInr]
+        );
+      }
     }
 
     return res.status(200).json({ success: true, received: true });
@@ -531,6 +550,287 @@ async function cancelSubscription(req, res, next) {
   }
 }
 
+// ============================================================================
+// ADMIN REVENUE, ALL PAYMENTS & RAZORPAY REFUNDS (Supabase Admin Auth)
+// ============================================================================
+
+async function adminListTransactions(req, res, next) {
+  try {
+    const statusFilter = String(req.query?.status || 'all').trim().toLowerCase();
+    const search = String(req.query?.search || '').trim().toLowerCase();
+
+    const rows = await query(
+      `SELECT
+         t.id, t.app_user_id, t.user_id, t.order_id, t.payment_id,
+         t.plan, t.billing_cycle, t.amount, t.currency, t.status,
+         t.provider, t.receipt, t.error_message, t.paid_at,
+         t.refund_id, t.refund_amount, t.refund_reason, t.refunded_at,
+         t.created_at,
+         COALESCE(u.email, au.email, u.username, 'Viewer') AS customer_email,
+         COALESCE(u.full_name, u.username, au.email, 'Aura Viewer') AS customer_name
+       FROM public.transactions t
+       LEFT JOIN public.users u ON u.id = t.app_user_id
+       LEFT JOIN auth.users au ON au.id = t.user_id
+       ORDER BY t.created_at DESC
+       LIMIT 200`
+    );
+
+    const activeSubsRes = await query(
+      `SELECT count(*)::int AS count
+       FROM public.subscriptions
+       WHERE status = 'active'
+         AND plan NOT IN ('free', 'mobile_free')
+         AND (expires_at IS NULL OR expires_at > NOW())`
+    );
+
+    let grossRevenueInr = 0;
+    let refundedAmountInr = 0;
+    let succeededCount = 0;
+    let pendingCount = 0;
+    let failedCount = 0;
+    let refundedCount = 0;
+
+    const mapped = rows.rows.map((row) => {
+      const amount = Number(row.amount || 0);
+      const status = String(row.status || 'pending').toLowerCase();
+      const refundAmount =
+        status === 'refunded' ? Number(row.refund_amount || amount) : 0;
+
+      if (status === 'succeeded') {
+        grossRevenueInr += amount;
+        succeededCount += 1;
+      } else if (status === 'refunded') {
+        grossRevenueInr += amount;
+        refundedAmountInr += refundAmount;
+        refundedCount += 1;
+      } else if (status === 'failed') {
+        failedCount += 1;
+      } else {
+        pendingCount += 1;
+      }
+
+      return {
+        id: row.id,
+        customerEmail: row.customer_email || 'Viewer',
+        customerName: row.customer_name || 'Aura Viewer',
+        orderId: row.order_id,
+        paymentId: row.payment_id,
+        plan: row.plan,
+        billingCycle: row.billing_cycle,
+        amountInr: amount,
+        currency: row.currency || 'INR',
+        status,
+        provider: row.provider || 'razorpay',
+        receipt: row.receipt,
+        errorMessage: row.error_message || null,
+        paidAt: row.paid_at || null,
+        refundId: row.refund_id || null,
+        refundAmountInr: refundAmount,
+        refundReason: row.refund_reason || null,
+        refundedAt: row.refunded_at || null,
+        createdAt: row.created_at,
+      };
+    });
+
+    const filtered = mapped.filter((tx) => {
+      if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
+      if (!search) return true;
+      return (
+        String(tx.customerEmail).toLowerCase().includes(search) ||
+        String(tx.customerName).toLowerCase().includes(search) ||
+        String(tx.orderId || '').toLowerCase().includes(search) ||
+        String(tx.paymentId || '').toLowerCase().includes(search) ||
+        String(tx.plan || '').toLowerCase().includes(search) ||
+        String(tx.refundId || '').toLowerCase().includes(search)
+      );
+    });
+
+    const netRevenueInr = Math.max(0, grossRevenueInr - refundedAmountInr);
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        summary: {
+          grossRevenueInr,
+          netRevenueInr,
+          refundedAmountInr,
+          totalPayments: mapped.length,
+          succeededCount,
+          pendingCount,
+          failedCount,
+          refundedCount,
+          activePaidSubscriptions: Number(activeSubsRes.rows[0]?.count || 0),
+        },
+        transactions: filtered,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function adminRefundTransaction(req, res, next) {
+  try {
+    const transactionId = String(req.body?.transactionId || '').trim();
+    const reason =
+      String(req.body?.reason || '').trim().slice(0, 240) ||
+      'Refunded by Aura Stream Admin';
+    const revokeSubscription = req.body?.revokeSubscription !== false;
+
+    if (!transactionId) {
+      return res.status(400).json({
+        success: false,
+        message: 'transactionId is required.',
+      });
+    }
+
+    if (!env.razorpayKeyId || !env.razorpayKeySecret) {
+      return res.status(503).json({
+        success: false,
+        message:
+          'Razorpay is not configured on the backend. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to server environment variables.',
+      });
+    }
+
+    const txRes = await query(
+      `SELECT id, app_user_id, user_id, order_id, payment_id, plan, amount, currency, status
+       FROM public.transactions
+       WHERE id = $1
+       LIMIT 1`,
+      [transactionId]
+    );
+
+    if (txRes.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Transaction not found.',
+      });
+    }
+
+    const tx = txRes.rows[0];
+    if (tx.status === 'refunded') {
+      return res.status(409).json({
+        success: false,
+        message: 'This payment has already been refunded.',
+      });
+    }
+    if (tx.status !== 'succeeded') {
+      return res.status(409).json({
+        success: false,
+        message: `Only succeeded payments can be refunded (current status: ${tx.status}).`,
+      });
+    }
+    if (!tx.payment_id) {
+      return res.status(400).json({
+        success: false,
+        message: 'This transaction has no Razorpay payment ID to refund.',
+      });
+    }
+
+    const amountInr = Number(tx.amount || 0);
+    const amountPaise = Math.round(amountInr * 100);
+    const basicAuth = Buffer.from(
+      `${env.razorpayKeyId}:${env.razorpayKeySecret}`
+    ).toString('base64');
+
+    const rzRes = await fetch(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(tx.payment_id)}/refund`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${basicAuth}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          speed: 'normal',
+          notes: {
+            reason,
+            transaction_id: tx.id,
+            refunded_by: req.adminUser?.id || 'admin',
+          },
+        }),
+      }
+    );
+
+    const rzData = await rzRes.json().catch(() => ({}));
+    if (!rzRes.ok || !rzData.id) {
+      console.error(
+        '[payments.adminRefund] Razorpay refund error:',
+        rzRes.status,
+        rzData?.error?.description || 'unknown error'
+      );
+      return res.status(502).json({
+        success: false,
+        message:
+          rzData?.error?.description ||
+          'Razorpay rejected the refund request. Please check your Razorpay Dashboard.',
+      });
+    }
+
+    const updated = await withTransaction(async (client) => {
+      const txUpdate = await client.query(
+        `UPDATE public.transactions
+         SET status = 'refunded',
+             refund_id = $2,
+             refund_amount = $3,
+             refund_reason = $4,
+             refunded_at = NOW(),
+             refunded_by = $5,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, order_id, payment_id, status, refund_id, refund_amount, refund_reason, refunded_at`,
+        [
+          tx.id,
+          rzData.id,
+          amountInr,
+          reason,
+          req.adminUser?.id || null,
+        ]
+      );
+
+      if (revokeSubscription && tx.app_user_id) {
+        await client.query(
+          `UPDATE public.subscriptions
+           SET plan = 'mobile_free',
+               status = 'inactive',
+               amount = 0,
+               max_quality = '720p HD',
+               max_screens = 1,
+               is_ad_free = FALSE,
+               expires_at = NULL,
+               updated_at = NOW()
+           WHERE app_user_id = $1
+             AND (order_id = $2 OR payment_id = $3 OR status = 'active')`,
+          [tx.app_user_id, tx.order_id, tx.payment_id]
+        );
+      }
+
+      return txUpdate.rows[0];
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Refund of ₹${amountInr} initiated via Razorpay (Ref: ${updated.refund_id}).`,
+      data: {
+        transaction: {
+          id: updated.id,
+          orderId: updated.order_id,
+          paymentId: updated.payment_id,
+          status: updated.status,
+          refundId: updated.refund_id,
+          refundAmountInr: Number(updated.refund_amount || amountInr),
+          refundReason: updated.refund_reason,
+          refundedAt: updated.refunded_at,
+        },
+        subscriptionRevoked: Boolean(revokeSubscription && tx.app_user_id),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getPlans,
   createRazorpayOrder,
@@ -538,6 +838,8 @@ module.exports = {
   handleRazorpayWebhook,
   getPaymentHistory,
   cancelSubscription,
+  adminListTransactions,
+  adminRefundTransaction,
   // Exported for unit tests
   computeRazorpayOrderSignature,
   computeRazorpayWebhookSignature,

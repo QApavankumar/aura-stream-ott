@@ -25,6 +25,9 @@ function createPaymentsMockPool() {
         account_status: 'active',
       },
     ],
+    user_roles: [
+      { user_id: 'admin-uuid-1111', role: 'admin' },
+    ],
     transactions: [],
     subscriptions: [],
   };
@@ -156,6 +159,65 @@ function createPaymentsMockPool() {
       return { rows, rowCount: rows.length };
     }
 
+    if (q.includes('FROM public.user_roles WHERE user_id = $1')) {
+      const match = store.user_roles.filter(
+        (r) => r.user_id === params[0] && r.role === 'admin'
+      );
+      return { rows: match, rowCount: match.length };
+    }
+
+    if (q.includes('FROM public.transactions t LEFT JOIN public.users u')) {
+      const rows = store.transactions.map((t) => ({
+        ...t,
+        customer_email: 'rzp@example.com',
+        customer_name: 'Razorpay Tester',
+      }));
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.includes('SELECT count(*)::int AS count FROM public.subscriptions')) {
+      const count = store.subscriptions.filter(
+        (s) =>
+          s.status === 'active' &&
+          !['free', 'mobile_free'].includes(s.plan) &&
+          (!s.expires_at || new Date(s.expires_at) > new Date())
+      ).length;
+      return { rows: [{ count }], rowCount: 1 };
+    }
+
+    if (q.includes('FROM public.transactions WHERE id = $1 LIMIT 1')) {
+      const rows = store.transactions.filter((t) => t.id === params[0]);
+      return { rows, rowCount: rows.length };
+    }
+
+    if (q.startsWith("UPDATE public.transactions SET status = 'refunded'")) {
+      const tx = store.transactions.find(
+        (t) => t.id === params[0] || t.payment_id === params[0]
+      );
+      if (!tx) return { rows: [], rowCount: 0 };
+      tx.status = 'refunded';
+      tx.refund_id = params[1];
+      tx.refund_amount = params[2] ?? tx.amount;
+      tx.refund_reason = params[3] || null;
+      tx.refunded_at = new Date();
+      return { rows: [tx], rowCount: 1 };
+    }
+
+    if (q.startsWith("UPDATE public.subscriptions SET plan = 'mobile_free'")) {
+      store.subscriptions = store.subscriptions.map((s) =>
+        s.app_user_id === params[0]
+          ? {
+              ...s,
+              plan: 'mobile_free',
+              status: 'inactive',
+              amount: 0,
+              expires_at: null,
+            }
+          : s
+      );
+      return { rows: [], rowCount: 1 };
+    }
+
     if (q.includes('FROM public.transactions WHERE app_user_id = $1')) {
       const rows = store.transactions
         .filter((t) => t.app_user_id === params[0])
@@ -192,7 +254,38 @@ describe('Aura Stream Razorpay Payment APIs (/api/payments)', () => {
     token = signAccessToken(mockPool.store.users[0]);
 
     let orderSeq = 0;
-    global.fetch = async (_url, opts) => {
+    global.fetch = async (url, opts = {}) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/auth/v1/user')) {
+        const authHdr = opts.headers?.Authorization || '';
+        if (authHdr === 'Bearer valid-admin-token') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 'admin-uuid-1111', email: 'admin@aura.tv' }),
+          };
+        }
+        if (authHdr === 'Bearer valid-viewer-token') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 'viewer-uuid-9999', email: 'user@aura.tv' }),
+          };
+        }
+        return { ok: false, status: 401, json: async () => ({}) };
+      }
+      if (urlStr.includes('/refund')) {
+        const body = JSON.parse(opts.body || '{}');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: 'rfnd_test_999',
+            amount: body.amount,
+            status: 'processed',
+          }),
+        };
+      }
       orderSeq += 1;
       const body = JSON.parse(opts.body);
       const id = orderSeq === 1 ? 'order_test_123456' : `order_test_${orderSeq}`;
@@ -389,5 +482,77 @@ describe('Aura Stream Razorpay Payment APIs (/api/payments)', () => {
     assert.equal(mockPool.store.subscriptions.length, 1);
     assert.equal(mockPool.store.subscriptions[0].plan, 'premium_4k');
     assert.equal(mockPool.store.subscriptions[0].is_ad_free, true);
+  });
+
+  it('enforces admin role on revenue list and processes Razorpay refund idempotently', async () => {
+    // Seed one succeeded transaction via normal order + verify
+    await request(app)
+      .post('/api/payments/razorpay/create-order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'premium_4k', billingCycle: 'quarterly' });
+    const sig = computeRazorpayOrderSignature(
+      'order_test_123456',
+      'pay_rev_001',
+      env.razorpayKeySecret
+    );
+    await request(app)
+      .post('/api/payments/razorpay/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        razorpay_order_id: 'order_test_123456',
+        razorpay_payment_id: 'pay_rev_001',
+        razorpay_signature: sig,
+      });
+
+    // Rejects missing / non-admin tokens
+    const unauth = await request(app).get('/api/payments/admin/transactions');
+    assert.equal(unauth.status, 401);
+
+    const nonAdmin = await request(app)
+      .get('/api/payments/admin/transactions')
+      .set('Authorization', 'Bearer valid-viewer-token');
+    assert.equal(nonAdmin.status, 403);
+
+    // Admin sees revenue KPIs and payment list without signature
+    const listRes = await request(app)
+      .get('/api/payments/admin/transactions')
+      .set('Authorization', 'Bearer valid-admin-token');
+    assert.equal(listRes.status, 200);
+    assert.equal(listRes.body.data.summary.grossRevenueInr, 499);
+    assert.equal(listRes.body.data.summary.netRevenueInr, 499);
+    assert.equal(listRes.body.data.summary.activePaidSubscriptions, 1);
+    const txId = listRes.body.data.transactions[0].id;
+    assert.equal(listRes.body.data.transactions[0].signature, undefined);
+
+    // Admin issues refund -> marks refunded & revokes subscription
+    const refundRes = await request(app)
+      .post('/api/payments/admin/refund')
+      .set('Authorization', 'Bearer valid-admin-token')
+      .send({
+        transactionId: txId,
+        reason: 'Customer requested cancellation',
+        revokeSubscription: true,
+      });
+    assert.equal(refundRes.status, 200);
+    assert.equal(refundRes.body.data.transaction.status, 'refunded');
+    assert.equal(refundRes.body.data.transaction.refundId, 'rfnd_test_999');
+    assert.equal(refundRes.body.data.subscriptionRevoked, true);
+    assert.equal(mockPool.store.subscriptions[0].plan, 'mobile_free');
+
+    // Duplicate refund rejected
+    const dupRefund = await request(app)
+      .post('/api/payments/admin/refund')
+      .set('Authorization', 'Bearer valid-admin-token')
+      .send({ transactionId: txId });
+    assert.equal(dupRefund.status, 409);
+
+    // Net revenue drops to 0 after full refund
+    const afterList = await request(app)
+      .get('/api/payments/admin/transactions')
+      .set('Authorization', 'Bearer valid-admin-token');
+    assert.equal(afterList.body.data.summary.grossRevenueInr, 499);
+    assert.equal(afterList.body.data.summary.refundedAmountInr, 499);
+    assert.equal(afterList.body.data.summary.netRevenueInr, 0);
+    assert.equal(afterList.body.data.summary.activePaidSubscriptions, 0);
   });
 });

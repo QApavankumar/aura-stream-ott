@@ -13,6 +13,7 @@ import 'widgets/admin_settings_tab.dart';
 import 'widgets/live_tv_manager_tab.dart';
 import 'widgets/media_storage_tab.dart';
 import 'widgets/movies_manager_tab.dart';
+import 'widgets/revenue_manager_tab.dart';
 import 'widgets/seasons_episodes_tab.dart';
 import 'widgets/users_manager_tab.dart';
 
@@ -41,6 +42,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
     (label: 'Live TV & EPG', icon: Icons.live_tv_rounded),
     (label: 'Media Storage', icon: Icons.cloud_upload_rounded),
     (label: 'Users & VIP', icon: Icons.people_alt_rounded),
+    (label: 'Revenue & Refunds', icon: Icons.currency_rupee_rounded),
     (label: 'Settings', icon: Icons.settings_rounded),
   ];
 
@@ -145,6 +147,7 @@ class _AdminPortalScreenState extends State<AdminPortalScreen> {
                 const LiveTvManagerTab(),
                 const MediaStorageTab(),
                 const UsersManagerTab(),
+                const RevenueManagerTab(),
                 AdminSettingsTab(onSignedOut: _verifyAdminAccess),
               ],
             ),

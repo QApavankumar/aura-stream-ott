@@ -43,6 +43,13 @@ const env = {
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
+
+  // Public Supabase Auth verification settings (used only to verify Admin Portal bearer tokens)
+  supabaseUrl:
+    process.env.SUPABASE_URL || 'https://dpivpsnsumkzddhstvfm.supabase.co',
+  supabaseAnonKey:
+    process.env.SUPABASE_ANON_KEY ||
+    'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRwaXZwc25zdW1remRkaHN0dmZtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5ODYyMzAsImV4cCI6MjExMDU2MjIzMH0.cZhZff-N0nTujYga8AWaq4hj7RfZRvyKQdsunkWD4Ac',
 };
 
 module.exports = env;
