@@ -111,6 +111,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // UI Control State
   bool _showControls = true;
   Timer? _autoHideTimer;
+  Offset? _lastHoverPosition;
   bool _isSeeking = false;
   bool _isDrawerOpen = false;
 
@@ -426,6 +427,22 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _autoHideTimer = null;
   }
 
+  void _handleMouseMove(PointerEvent event) {
+    if (_errorMessage != null || _isDrawerOpen) return;
+    if (_lastHoverPosition != null &&
+        (event.position - _lastHoverPosition!).distanceSquared < 1.0) {
+      return;
+    }
+    _lastHoverPosition = event.position;
+    if (!_showControls) {
+      setState(() {
+        _showControls = true;
+      });
+      _controlsFadeController.forward();
+    }
+    _startAutoHideTimer();
+  }
+
   void _toggleControls() {
     if (_isDrawerOpen) {
       setState(() {
@@ -684,7 +701,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         autofocus: true,
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: Stack(
+          body: MouseRegion(
+            cursor: (_showControls ||
+                    _isDrawerOpen ||
+                    _errorMessage != null ||
+                    !_isPlaying)
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.none,
+            onEnter: _handleMouseMove,
+            onHover: _handleMouseMove,
+            child: Stack(
         fit: StackFit.expand,
         children: [
           // 1. Raw Video View
@@ -898,6 +924,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             ),
         ],
       ),
+          ),
         ),
       ),
     );
