@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS public.subscriptions (
 );
 
 ALTER TABLE public.subscriptions
+    ALTER COLUMN user_id DROP NOT NULL;
+
+ALTER TABLE public.subscriptions
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,
     ADD COLUMN IF NOT EXISTS billing_cycle TEXT NOT NULL DEFAULT 'quarterly',
     ADD COLUMN IF NOT EXISTS amount NUMERIC(10,2) NOT NULL DEFAULT 0,
@@ -63,6 +66,9 @@ CREATE TABLE IF NOT EXISTS public.transactions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.transactions
+    ALTER COLUMN user_id DROP NOT NULL;
 
 ALTER TABLE public.transactions
     ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE,

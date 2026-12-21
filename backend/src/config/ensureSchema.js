@@ -8,6 +8,7 @@ const VIEWER_SYNC_STATEMENTS = [
   `ALTER TABLE public.watch_history ADD COLUMN IF NOT EXISTS season_number INTEGER DEFAULT NULL`,
   `ALTER TABLE public.watch_history ADD COLUMN IF NOT EXISTS episode_number INTEGER DEFAULT NULL`,
   `ALTER TABLE public.subscriptions ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE`,
+  `ALTER TABLE public.subscriptions ALTER COLUMN user_id DROP NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_profiles_app_user_id ON public.profiles(app_user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_watchlist_app_user_id ON public.watchlist(app_user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_watch_history_app_user_id ON public.watch_history(app_user_id)`,
@@ -41,6 +42,7 @@ const VIEWER_SYNC_STATEMENTS = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS app_user_id UUID REFERENCES public.users(id) ON DELETE CASCADE`,
+  `ALTER TABLE public.transactions ALTER COLUMN user_id DROP NOT NULL`,
   `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS order_id TEXT`,
   `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS payment_id TEXT`,
   `ALTER TABLE public.transactions ADD COLUMN IF NOT EXISTS signature TEXT`,
