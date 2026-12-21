@@ -491,7 +491,10 @@ async function revokeSessionById(req, res, next) {
 // 6. VIP SUBSCRIPTION STATUS & UPGRADE
 // ============================================================================
 
-const { formatSubscriptionRecord } = require('../config/plans');
+const {
+  formatSubscriptionRecord,
+  validatePlanTransition,
+} = require('../config/plans');
 
 async function getSubscription(req, res, next) {
   try {
@@ -531,6 +534,28 @@ async function upgradeSubscription(req, res, next) {
         success: false,
         message:
           'Payment required. Complete checkout via /api/payments/razorpay/create-order.',
+      });
+    }
+
+    // Strict OTT validation: do not allow downgrading to Mobile Free while paid plan is active.
+    const existing = await query(
+      `SELECT id, plan, billing_cycle, status, expires_at
+       FROM public.subscriptions
+       WHERE app_user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [req.user.id]
+    );
+    const transition = validatePlanTransition(
+      existing.rows[0] || null,
+      'mobile_free',
+      'quarterly'
+    );
+    if (!transition.allowed) {
+      return res.status(409).json({
+        success: false,
+        code: transition.code,
+        message: transition.message,
       });
     }
 

@@ -191,13 +191,16 @@ describe('Aura Stream Razorpay Payment APIs (/api/payments)', () => {
     db.setPool(mockPool);
     token = signAccessToken(mockPool.store.users[0]);
 
+    let orderSeq = 0;
     global.fetch = async (_url, opts) => {
+      orderSeq += 1;
       const body = JSON.parse(opts.body);
+      const id = orderSeq === 1 ? 'order_test_123456' : `order_test_${orderSeq}`;
       return {
         ok: true,
         status: 200,
         json: async () => ({
-          id: 'order_test_123456',
+          id,
           amount: body.amount,
           currency: body.currency,
           receipt: body.receipt,
@@ -294,7 +297,62 @@ describe('Aura Stream Razorpay Payment APIs (/api/payments)', () => {
     assert.equal(histRes.body.data.transactions[0].amountInr, 299);
     assert.equal(histRes.body.data.transactions[0].signature, undefined);
 
-    // Cancel downgrades to Mobile Free
+    // Active Super blocks cancel/downgrade until expiry
+    const blockedCancel = await request(app)
+      .post('/api/payments/cancel')
+      .set('Authorization', `Bearer ${token}`);
+    assert.equal(blockedCancel.status, 409);
+    assert.equal(blockedCancel.body.code, 'DOWNGRADE_NOT_ALLOWED');
+
+    // Active Super (quarterly) blocks duplicate same-plan/cycle purchase
+    const dupOrder = await request(app)
+      .post('/api/payments/razorpay/create-order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'super', billingCycle: 'quarterly' });
+    assert.equal(dupOrder.status, 409);
+    assert.equal(dupOrder.body.code, 'ALREADY_ACTIVE');
+
+    // Active Super (quarterly) blocks shorter cycle (monthly)
+    const shorterCycle = await request(app)
+      .post('/api/payments/razorpay/create-order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'super', billingCycle: 'monthly' });
+    assert.equal(shorterCycle.status, 409);
+    assert.equal(shorterCycle.body.code, 'CYCLE_DOWNGRADE_NOT_ALLOWED');
+
+    // Active Super (quarterly) allows upgrading to Premium 4K
+    const upgradeOrder = await request(app)
+      .post('/api/payments/razorpay/create-order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'premium_4k', billingCycle: 'quarterly' });
+    assert.equal(upgradeOrder.status, 201);
+
+    // Verify Premium 4K upgrade and confirm downgrade back to Super is blocked
+    const upgradeSig = computeRazorpayOrderSignature(
+      upgradeOrder.body.data.orderId,
+      'pay_upgrade_001',
+      env.razorpayKeySecret
+    );
+    await request(app)
+      .post('/api/payments/razorpay/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        razorpay_order_id: upgradeOrder.body.data.orderId,
+        razorpay_payment_id: 'pay_upgrade_001',
+        razorpay_signature: upgradeSig,
+      });
+
+    const downgradeToSuper = await request(app)
+      .post('/api/payments/razorpay/create-order')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ plan: 'super', billingCycle: 'annual' });
+    assert.equal(downgradeToSuper.status, 409);
+    assert.equal(downgradeToSuper.body.code, 'DOWNGRADE_NOT_ALLOWED');
+
+    // Once expired, switching back to Mobile Free succeeds
+    mockPool.store.subscriptions[0].expires_at = new Date(
+      Date.now() - 24 * 60 * 60 * 1000
+    );
     const cancelRes = await request(app)
       .post('/api/payments/cancel')
       .set('Authorization', `Bearer ${token}`);

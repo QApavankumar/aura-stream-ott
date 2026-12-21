@@ -248,5 +248,93 @@ void main() {
       expect(SubscriptionAccess.isPremium4k('premium_4k'), isTrue);
       expect(SubscriptionAccess.isPremium4k('super'), isFalse);
     });
+
+    test('Enforces no downgrade, no duplicate, and no shorter-cycle while active', () {
+      final future = DateTime.now().add(const Duration(days: 60));
+      final past = DateTime.now().subtract(const Duration(days: 1));
+
+      // Active Premium 4K blocks Super & Mobile Free
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'premium_4k',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'super',
+          targetCycle: 'annual',
+        ).allowed,
+        isFalse,
+      );
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'premium_4k',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'mobile_free',
+          targetCycle: 'quarterly',
+        ).allowed,
+        isFalse,
+      );
+
+      // Active Super (quarterly) blocks duplicate & monthly, allows annual & Premium 4K
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'super',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'super',
+          targetCycle: 'quarterly',
+        ).allowed,
+        isFalse,
+      );
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'super',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'super',
+          targetCycle: 'monthly',
+        ).allowed,
+        isFalse,
+      );
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'super',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'super',
+          targetCycle: 'annual',
+        ).allowed,
+        isTrue,
+      );
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'super',
+          currentCycle: 'quarterly',
+          expiresAt: future,
+          targetPlan: 'premium_4k',
+          targetCycle: 'monthly',
+        ).allowed,
+        isTrue,
+      );
+
+      // Expired Premium 4K allows picking Super again
+      expect(
+        SubscriptionAccess.validateTransition(
+          isVip: true,
+          currentPlan: 'premium_4k',
+          currentCycle: 'annual',
+          expiresAt: past,
+          targetPlan: 'super',
+          targetCycle: 'monthly',
+        ).allowed,
+        isTrue,
+      );
+    });
   });
 }

@@ -5,6 +5,7 @@ const {
   BILLING_CYCLES,
   SUBSCRIPTION_PLANS,
   formatSubscriptionRecord,
+  validatePlanTransition,
 } = require('../config/plans');
 
 function isValidHexSignature(provided, expected) {
@@ -29,10 +30,38 @@ function computeRazorpayWebhookSignature(rawBody, secret) {
     .digest('hex');
 }
 
+async function getActiveSubscriptionRow(clientOrQueryFn, userId) {
+  const exec =
+    typeof clientOrQueryFn === 'function'
+      ? clientOrQueryFn
+      : clientOrQueryFn.query.bind(clientOrQueryFn);
+  const res = await exec(
+    `SELECT id, plan, billing_cycle, status, provider, amount, currency,
+            max_quality, max_screens, is_ad_free, order_id, payment_id, expires_at, created_at
+     FROM public.subscriptions
+     WHERE app_user_id = $1
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId]
+  );
+  return res.rows[0] || null;
+}
+
 async function activatePaidSubscription(client, userId, tx) {
   const plan = SUBSCRIPTION_PLANS[tx.plan];
   const cycle = BILLING_CYCLES[tx.billing_cycle] || BILLING_CYCLES.quarterly;
-  const expiresAt = new Date(Date.now() + cycle.days * 24 * 60 * 60 * 1000);
+  const existing = await getActiveSubscriptionRow(client, userId);
+  const nowMs = Date.now();
+  const existingExpiryMs =
+    existing &&
+    existing.status === 'active' &&
+    existing.expires_at &&
+    new Date(existing.expires_at).getTime() > nowMs
+      ? new Date(existing.expires_at).getTime()
+      : nowMs;
+  const expiresAt = new Date(
+    existingExpiryMs + cycle.days * 24 * 60 * 60 * 1000
+  );
 
   await client.query(`DELETE FROM public.subscriptions WHERE app_user_id = $1`, [
     userId,
@@ -104,6 +133,18 @@ async function createRazorpayOrder(req, res, next) {
       return res.status(400).json({
         success: false,
         message: 'Select a valid billing cycle (monthly, quarterly, or annual).',
+      });
+    }
+
+    // Strict OTT transition validation BEFORE calling Razorpay API:
+    // prevent paying for a lower tier, duplicate active plan/cycle, or shorter billing cycle.
+    const currentSub = await getActiveSubscriptionRow(query, req.user.id);
+    const transition = validatePlanTransition(currentSub, plan.id, cycle.id);
+    if (!transition.allowed) {
+      return res.status(409).json({
+        success: false,
+        code: transition.code,
+        message: transition.message,
       });
     }
 
@@ -449,6 +490,20 @@ async function getPaymentHistory(req, res, next) {
 
 async function cancelSubscription(req, res, next) {
   try {
+    const currentSub = await getActiveSubscriptionRow(query, req.user.id);
+    const transition = validatePlanTransition(
+      currentSub,
+      'mobile_free',
+      'quarterly'
+    );
+    if (!transition.allowed) {
+      return res.status(409).json({
+        success: false,
+        code: transition.code,
+        message: transition.message,
+      });
+    }
+
     await query(`DELETE FROM public.subscriptions WHERE app_user_id = $1`, [
       req.user.id,
     ]);

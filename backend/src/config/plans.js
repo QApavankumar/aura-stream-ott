@@ -4,6 +4,7 @@ const BILLING_CYCLES = {
     label: 'Monthly',
     shortUnit: '/mo',
     days: 30,
+    rank: 1,
     badge: null,
   },
   quarterly: {
@@ -11,6 +12,7 @@ const BILLING_CYCLES = {
     label: 'Quarterly',
     shortUnit: '/3 mos',
     days: 90,
+    rank: 2,
     badge: 'Save 30%',
   },
   annual: {
@@ -18,6 +20,7 @@ const BILLING_CYCLES = {
     label: 'Annual',
     shortUnit: '/yr',
     days: 365,
+    rank: 3,
     badge: 'Best Value',
   },
 };
@@ -25,6 +28,7 @@ const BILLING_CYCLES = {
 const SUBSCRIPTION_PLANS = {
   mobile_free: {
     id: 'mobile_free',
+    rank: 0,
     name: 'Mobile Free',
     tagline: 'Ad-supported essentials on mobile & web',
     maxQuality: '720p HD',
@@ -47,6 +51,7 @@ const SUBSCRIPTION_PLANS = {
   },
   super: {
     id: 'super',
+    rank: 1,
     name: 'Super',
     tagline: 'All live sports, movies & specials in Full HD',
     maxQuality: '1080p Full HD',
@@ -69,6 +74,7 @@ const SUBSCRIPTION_PLANS = {
   },
   premium_4k: {
     id: 'premium_4k',
+    rank: 2,
     name: 'Premium 4K',
     tagline: 'Zero ads on movies & shows, 4K Dolby Vision',
     maxQuality: '4K Ultra HD + Dolby Vision',
@@ -141,9 +147,66 @@ function formatSubscriptionRecord(row) {
   };
 }
 
+function formatDateShort(dateVal) {
+  if (!dateVal) return null;
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString().split('T')[0];
+}
+
+/**
+ * Validates whether a user with `currentSub` may transition to `(targetPlanId, targetCycleId)`.
+ * Enforces strict OTT rules while the current paid plan has NOT expired:
+ *  - No downgrade to a lower tier (e.g., Premium 4K -> Super or Mobile Free)
+ *  - No duplicate purchase of the exact same active tier + billing cycle
+ *  - No downgrade to a shorter billing cycle within the same active tier
+ * Upgrades to a higher tier or longer cycle on the same tier are allowed.
+ */
+function validatePlanTransition(currentSub, targetPlanId, targetCycleId = 'quarterly') {
+  const active = formatSubscriptionRecord(currentSub);
+  const targetPlan = resolvePlanMeta(targetPlanId);
+  const targetCycle = BILLING_CYCLES[targetCycleId] || BILLING_CYCLES.quarterly;
+
+  if (!active.isVip) {
+    return { allowed: true };
+  }
+
+  const currentPlan = resolvePlanMeta(active.plan);
+  const currentCycle = BILLING_CYCLES[active.billing_cycle] || BILLING_CYCLES.monthly;
+  const expiryLabel = formatDateShort(active.expires_at) || 'your current cycle ends';
+
+  if (targetPlan.rank < currentPlan.rank) {
+    return {
+      allowed: false,
+      code: 'DOWNGRADE_NOT_ALLOWED',
+      message: `Your ${currentPlan.name} plan is active until ${expiryLabel}. You cannot switch or pay for ${targetPlan.name} until your current plan expires.`,
+    };
+  }
+
+  if (targetPlan.rank === currentPlan.rank) {
+    if (targetCycle.rank === currentCycle.rank) {
+      return {
+        allowed: false,
+        code: 'ALREADY_ACTIVE',
+        message: `You already have an active ${currentPlan.name} (${currentCycle.label}) plan until ${expiryLabel}.`,
+      };
+    }
+    if (targetCycle.rank < currentCycle.rank) {
+      return {
+        allowed: false,
+        code: 'CYCLE_DOWNGRADE_NOT_ALLOWED',
+        message: `Your ${currentPlan.name} (${currentCycle.label}) plan is active until ${expiryLabel}. You cannot switch to a shorter ${targetCycle.label} cycle until it expires.`,
+      };
+    }
+  }
+
+  return { allowed: true };
+}
+
 module.exports = {
   BILLING_CYCLES,
   SUBSCRIPTION_PLANS,
   resolvePlanMeta,
   formatSubscriptionRecord,
+  validatePlanTransition,
 };

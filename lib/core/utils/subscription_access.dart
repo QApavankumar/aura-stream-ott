@@ -99,4 +99,121 @@ class SubscriptionAccess {
     final p = planId.trim().toLowerCase();
     return p == 'premium_4k' || p == 'vip_annual';
   }
+
+  static int planRank(String planId) {
+    final p = planId.trim().toLowerCase();
+    if (p == 'premium_4k' || p == 'vip_annual' || p == 'vip') return 2;
+    if (p == 'super' || p == 'vip_monthly') return 1;
+    return 0;
+  }
+
+  static int cycleRank(String cycleId) {
+    final c = cycleId.trim().toLowerCase();
+    if (c == 'annual') return 3;
+    if (c == 'quarterly') return 2;
+    return 1;
+  }
+
+  static String formatExpiryDate(DateTime? dt) {
+    if (dt == null) return '';
+    return dt.toLocal().toString().split(' ').first;
+  }
+
+  /// Evaluates whether a viewer can switch or pay for `(targetPlan, targetCycle)`.
+  /// Mirrors backend `validatePlanTransition()` rules:
+  ///  - Lower tier cannot be purchased or switched to while current paid plan is active
+  ///  - Exact same active tier + cycle cannot be paid again until expiry
+  ///  - Shorter billing cycle on same active tier is blocked until expiry
+  ///  - Higher tier or longer cycle on same tier is allowed
+  static PlanTransitionCheck validateTransition({
+    required bool isVip,
+    required String currentPlan,
+    required String currentCycle,
+    required DateTime? expiresAt,
+    required String targetPlan,
+    required String targetCycle,
+  }) {
+    final isCurrentlyActive = isVip &&
+        (expiresAt == null || expiresAt.isAfter(DateTime.now()));
+    final targetRank = planRank(targetPlan);
+
+    if (!isCurrentlyActive) {
+      if (targetRank == 0) {
+        return const PlanTransitionCheck(
+          allowed: false,
+          isCurrent: true,
+          buttonLabel: 'Current Plan',
+        );
+      }
+      return const PlanTransitionCheck(
+        allowed: true,
+        isCurrent: false,
+        buttonLabel: '',
+      );
+    }
+
+    final currentRank = planRank(currentPlan);
+    final curCycleRank = cycleRank(currentCycle);
+    final tgtCycleRank = cycleRank(targetCycle);
+    final expiryText = formatExpiryDate(expiresAt);
+    final untilSuffix = expiryText.isNotEmpty ? 'until $expiryText' : 'until expiry';
+
+    if (targetRank < currentRank) {
+      return PlanTransitionCheck(
+        allowed: false,
+        isCurrent: false,
+        buttonLabel: expiryText.isNotEmpty ? 'Locked Until $expiryText' : 'Downgrade Locked',
+        helperMessage:
+            'Your ${planDisplayName(currentPlan)} plan is active $untilSuffix. Downgrades are disabled until it expires.',
+      );
+    }
+
+    if (targetRank == currentRank) {
+      if (tgtCycleRank == curCycleRank) {
+        return PlanTransitionCheck(
+          allowed: false,
+          isCurrent: true,
+          buttonLabel: expiryText.isNotEmpty ? 'Active Until $expiryText' : 'Current Plan',
+        );
+      }
+      if (tgtCycleRank < curCycleRank) {
+        return PlanTransitionCheck(
+          allowed: false,
+          isCurrent: false,
+          buttonLabel: 'Shorter Cycle Locked',
+          helperMessage:
+              'Available after $expiryText when your current cycle ends.',
+        );
+      }
+      return const PlanTransitionCheck(
+        allowed: true,
+        isCurrent: false,
+        isUpgrade: true,
+        buttonLabel: '',
+      );
+    }
+
+    return const PlanTransitionCheck(
+      allowed: true,
+      isCurrent: false,
+      isUpgrade: true,
+      buttonLabel: '',
+    );
+  }
+}
+
+class PlanTransitionCheck {
+  final bool allowed;
+  final bool isCurrent;
+  final bool isUpgrade;
+  final String buttonLabel;
+  final String? helperMessage;
+
+  const PlanTransitionCheck({
+    required this.allowed,
+    required this.isCurrent,
+    this.isUpgrade = false,
+    required this.buttonLabel,
+    this.helperMessage,
+  });
 }

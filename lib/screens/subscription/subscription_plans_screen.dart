@@ -169,11 +169,24 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
       return;
     }
 
+    final check = SubscriptionAccess.validateTransition(
+      isVip: auth.isVip,
+      currentPlan: auth.subscriptionPlan,
+      currentCycle: auth.billingCycle,
+      expiresAt: auth.subscriptionExpiresAt,
+      targetPlan: plan.id,
+      targetCycle: _selectedCycle,
+    );
+    if (!check.allowed) {
+      _showSnack(
+        check.helperMessage ??
+            'Your current ${SubscriptionAccess.planDisplayName(auth.subscriptionPlan)} plan is still active. Changes are available after expiry.',
+        isError: !check.isCurrent,
+      );
+      return;
+    }
+
     if (!plan.isPaid) {
-      if (!auth.isVip) {
-        _showSnack('You are already on Mobile Free.');
-        return;
-      }
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -366,6 +379,11 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                   const SizedBox(height: 18),
                 ],
 
+                if (auth.isVip) ...[
+                  _buildActivePlanBanner(auth),
+                  const SizedBox(height: 18),
+                ],
+
                 // Segmented Billing Toggle (`Monthly | Quarterly (Save 30%) | Annual (Best Value)`)
                 _BillingCycleToggle(
                   selectedCycle: _selectedCycle,
@@ -406,23 +424,17 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
 
                 const SizedBox(height: 22),
                 Text(
-                  'Payments processed securely via Razorpay • Server-side HMAC verification • Cancel anytime',
+                  'Payments processed securely via Razorpay • Server-side HMAC verification • Upgrades carry remaining days forward',
                   textAlign: TextAlign.center,
                   style: AppTypography.bodySmall.copyWith(
                     color: AppColors.textMuted,
                   ),
                 ),
 
-                const SizedBox(height: 52),
-                _buildComparisonTable(),
-
                 if (_loadingHistory || _transactions.isNotEmpty) ...[
                   const SizedBox(height: 44),
                   _buildBillingHistory(),
                 ],
-
-                const SizedBox(height: 44),
-                _buildFaqSection(),
               ],
             ),
           ),
@@ -431,13 +443,57 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
     );
   }
 
+  Widget _buildActivePlanBanner(AuthProvider auth) {
+    final name = SubscriptionAccess.planDisplayName(auth.subscriptionPlan);
+    final cycle = auth.billingCycle.isNotEmpty
+        ? '${auth.billingCycle[0].toUpperCase()}${auth.billingCycle.substring(1)}'
+        : 'Active';
+    final expDate = SubscriptionAccess.formatExpiryDate(auth.subscriptionExpiresAt);
+    final daysLeft = auth.subscriptionExpiresAt != null
+        ? auth.subscriptionExpiresAt!
+            .difference(DateTime.now())
+            .inDays
+            .clamp(0, 9999)
+        : null;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+      decoration: BoxDecoration(
+        color: const Color(0xFF14181F),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kAdAccentGreen.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.verified_rounded, color: kAdAccentGreen, size: 18),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              expDate.isNotEmpty
+                  ? 'Active Plan: $name ($cycle) • Valid until $expDate${daysLeft != null ? ' ($daysLeft days left)' : ''} • Downgrades locked until expiry'
+                  : 'Active Plan: $name ($cycle) • Downgrades locked until expiry',
+              textAlign: TextAlign.center,
+              style: AppTypography.bodySmall.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPlanCard(_PlanSpec plan, AuthProvider auth) {
-    final activePlanId = auth.isVip
-        ? (SubscriptionAccess.isPremium4k(auth.subscriptionPlan)
-            ? 'premium_4k'
-            : 'super')
-        : 'mobile_free';
-    final isCurrent = activePlanId == plan.id;
+    final check = SubscriptionAccess.validateTransition(
+      isVip: auth.isVip,
+      currentPlan: auth.subscriptionPlan,
+      currentCycle: auth.billingCycle,
+      expiresAt: auth.subscriptionExpiresAt,
+      targetPlan: plan.id,
+      targetCycle: _selectedCycle,
+    );
     final price = plan.prices[_selectedCycle] ?? 0;
     final unit = _cycleUnits[_selectedCycle] ?? '/3 mos';
     final isBusy = _busyPlanId == plan.id;
@@ -570,8 +626,23 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
           const Spacer(),
           const SizedBox(height: 18),
 
+          // Validation note if downgraded / shorter cycle is locked
+          if (check.helperMessage != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                check.helperMessage!,
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.textMuted,
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+
           // CTA button
-          _buildCardCta(plan, price, isCurrent: isCurrent, isBusy: isBusy),
+          _buildCardCta(plan, price, check: check, isBusy: isBusy),
         ],
       ),
     );
@@ -620,16 +691,18 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
   Widget _buildCardCta(
     _PlanSpec plan,
     int price, {
-    required bool isCurrent,
+    required PlanTransitionCheck check,
     required bool isBusy,
   }) {
-    final label = isCurrent
-        ? 'Current Plan'
+    final label = !check.allowed
+        ? check.buttonLabel
         : !plan.isPaid
             ? 'Activate Mobile Free (₹0)'
-            : 'Pay ${_formatInr(price)} via Razorpay';
+            : check.isUpgrade
+                ? 'Upgrade for ${_formatInr(price)} via Razorpay'
+                : 'Pay ${_formatInr(price)} via Razorpay';
 
-    if (plan.isMostPopular && !isCurrent) {
+    if (plan.isMostPopular && check.allowed) {
       return InkWell(
         onTap: isBusy ? null : () => _handleSelectPlan(plan),
         borderRadius: BorderRadius.circular(12),
@@ -666,14 +739,16 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
       height: 48,
       width: double.infinity,
       child: OutlinedButton(
-        onPressed: (isBusy || isCurrent) ? null : () => _handleSelectPlan(plan),
+        onPressed:
+            (isBusy || !check.allowed) ? null : () => _handleSelectPlan(plan),
         style: OutlinedButton.styleFrom(
-          backgroundColor:
-              isCurrent ? Colors.white.withValues(alpha: 0.08) : const Color(0xFF1A1A22),
+          backgroundColor: !check.allowed
+              ? Colors.white.withValues(alpha: 0.06)
+              : const Color(0xFF1A1A22),
           foregroundColor: Colors.white,
           disabledForegroundColor: AppColors.textMuted,
           side: BorderSide(
-            color: Colors.white.withValues(alpha: isCurrent ? 0.22 : 0.14),
+            color: Colors.white.withValues(alpha: check.isCurrent ? 0.25 : 0.14),
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -690,75 +765,13 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
               )
             : Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
-                  fontSize: 14,
+                  fontSize: 13.5,
                 ),
               ),
-      ),
-    );
-  }
-
-  Widget _buildComparisonTable() {
-    const rows = [
-      ('Free Catalog Movies', '✓', '✓', '✓'),
-      ('Top Rated (IMDb 8.5+) & New Releases', '—', '✓', '✓'),
-      ('Live TV & Sports Channels', 'Highlights', 'Full HD', '4K HDR'),
-      ('Maximum Video Quality', '720p HD', '1080p FHD', '4K + Dolby Vision'),
-      ('Simultaneous Screens', '1', '2', '4'),
-      ('Ad Experience', 'Ads', 'Ads', 'Ad-Free'),
-    ];
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.glassBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Compare Plans', style: AppTypography.h3),
-          const SizedBox(height: 16),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              headingRowColor: WidgetStatePropertyAll(
-                Colors.white.withValues(alpha: 0.04),
-              ),
-              columns: const [
-                DataColumn(label: Text('Feature')),
-                DataColumn(label: Text('Mobile Free')),
-                DataColumn(label: Text('Super')),
-                DataColumn(
-                  label: Text(
-                    'Premium 4K',
-                    style: TextStyle(color: kUpgradeAmber),
-                  ),
-                ),
-              ],
-              rows: rows
-                  .map(
-                    (r) => DataRow(
-                      cells: [
-                        DataCell(Text(r.$1)),
-                        DataCell(Text(r.$2,
-                            style: const TextStyle(color: AppColors.textSecondary))),
-                        DataCell(Text(r.$3)),
-                        DataCell(Text(r.$4,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ))),
-                      ],
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -846,61 +859,6 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                 ),
               );
             }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFaqSection() {
-    const faqs = [
-      (
-        'Which movies are free vs subscription-only?',
-        'Standard catalog movies and Live TV highlights stream free on Mobile Free. Top Rated films (IMDb 8.5+), New Releases (2025+), and titles marked VIP require Super or Premium 4K.'
-      ),
-      (
-        'How does Razorpay payment verification work?',
-        'Orders are created on the Aura Stream backend using server-authoritative pricing. After checkout, your payment signature is cryptographically verified via HMAC-SHA256 before unlocking your plan.'
-      ),
-      (
-        'Can I switch or cancel my plan anytime?',
-        'Yes. You can upgrade from Super to Premium 4K or switch back to Mobile Free anytime from this page or Profile & Settings.'
-      ),
-    ];
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.glassBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Frequently Asked Questions', style: AppTypography.h3),
-          const SizedBox(height: 8),
-          ...faqs.map(
-            (faq) => ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              iconColor: kUpgradeAmber,
-              collapsedIconColor: AppColors.textMuted,
-              title: Text(faq.$1, style: AppTypography.titleMedium),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      faq.$2,
-                      style: AppTypography.bodySmall
-                          .copyWith(color: AppColors.textSecondary, height: 1.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ],
       ),
     );

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/subscription_access.dart';
 import '../../providers/auth_provider.dart';
 import '../../screens/subscription/subscription_plans_screen.dart';
 import '../../services/auth_api_service.dart';
@@ -142,6 +143,25 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final superCheck = SubscriptionAccess.validateTransition(
+      isVip: auth.isVip,
+      currentPlan: auth.subscriptionPlan,
+      currentCycle: auth.billingCycle,
+      expiresAt: auth.subscriptionExpiresAt,
+      targetPlan: 'super',
+      targetCycle: 'quarterly',
+    );
+    final premiumCheck = SubscriptionAccess.validateTransition(
+      isVip: auth.isVip,
+      currentPlan: auth.subscriptionPlan,
+      currentCycle: auth.billingCycle,
+      expiresAt: auth.subscriptionExpiresAt,
+      targetPlan: 'premium_4k',
+      targetCycle: 'quarterly',
+    );
+    final activeCheck =
+        _selectedPlan == 'premium_4k' ? premiumCheck : superCheck;
     final amountLabel = _selectedPlan == 'premium_4k' ? '₹499' : '₹299';
 
     return Dialog(
@@ -187,28 +207,39 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
 
               _PlanOption(
                 title: 'Super',
-                subtitle: '1080p Full HD • 2 screens • Top Rated & New Movies',
+                subtitle: superCheck.allowed
+                    ? '1080p Full HD • 2 screens • Top Rated & New Movies'
+                    : superCheck.helperMessage ?? superCheck.buttonLabel,
                 price: '₹299 / 3 mos',
                 selected: _selectedPlan == 'super',
+                enabled: superCheck.allowed,
                 onTap: () => setState(() => _selectedPlan = 'super'),
               ),
               const SizedBox(height: 12),
               _PlanOption(
                 title: 'Premium 4K (Most Popular)',
-                subtitle: '4K Dolby Vision • 4 screens • Ad-Free Movies & Shows',
+                subtitle: premiumCheck.allowed
+                    ? '4K Dolby Vision • 4 screens • Ad-Free Movies & Shows'
+                    : premiumCheck.helperMessage ?? premiumCheck.buttonLabel,
                 price: '₹499 / 3 mos',
                 selected: _selectedPlan == 'premium_4k',
+                enabled: premiumCheck.allowed,
                 onTap: () => setState(() => _selectedPlan = 'premium_4k'),
               ),
               const SizedBox(height: 22),
 
               InkWell(
-                onTap: _isSubmitting ? null : _payViaRazorpay,
+                onTap: (_isSubmitting || !activeCheck.allowed)
+                    ? null
+                    : _payViaRazorpay,
                 borderRadius: BorderRadius.circular(999),
                 child: Container(
                   height: 48,
                   decoration: BoxDecoration(
-                    gradient: kUpgradeGradient,
+                    gradient: activeCheck.allowed ? kUpgradeGradient : null,
+                    color: activeCheck.allowed
+                        ? null
+                        : Colors.white.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   alignment: Alignment.center,
@@ -222,9 +253,15 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
                           ),
                         )
                       : Text(
-                          'Pay $amountLabel via Razorpay',
-                          style: const TextStyle(
-                            color: Colors.white,
+                          !activeCheck.allowed
+                              ? activeCheck.buttonLabel
+                              : activeCheck.isUpgrade
+                                  ? 'Upgrade for $amountLabel via Razorpay'
+                                  : 'Pay $amountLabel via Razorpay',
+                          style: TextStyle(
+                            color: activeCheck.allowed
+                                ? Colors.white
+                                : AppColors.textMuted,
                             fontWeight: FontWeight.w800,
                             fontSize: 14,
                           ),
@@ -256,6 +293,7 @@ class _PlanOption extends StatelessWidget {
   final String subtitle;
   final String price;
   final bool selected;
+  final bool enabled;
   final VoidCallback onTap;
 
   const _PlanOption({
@@ -263,15 +301,18 @@ class _PlanOption extends StatelessWidget {
     required this.subtitle,
     required this.price,
     required this.selected,
+    this.enabled = true,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(12),
-      child: Container(
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.6,
+        child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected ? AppColors.cardSurface : AppColors.background,
@@ -311,6 +352,7 @@ class _PlanOption extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }
