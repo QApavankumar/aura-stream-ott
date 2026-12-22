@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/router/app_router.dart';
 import '../../core/router/route_names.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
@@ -29,13 +30,22 @@ class _SplashScreenState extends State<SplashScreen>
       vsync: this,
       duration: AppConstants.splashDuration,
     )..forward();
-    _navTimer = Timer(AppConstants.splashDuration, _navigateNext);
+
+    // If the user refreshed an authenticated route (e.g. /home, /profile),
+    // restore session immediately without making them wait through the full splash.
+    if (AppRouter.pendingLocation != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _navigateNext());
+    } else {
+      _navTimer = Timer(AppConstants.splashDuration, _navigateNext);
+    }
   }
 
   Future<void> _navigateNext() async {
     if (!mounted) return;
     final auth = context.read<AuthProvider>();
     final profile = context.read<ProfileProvider>();
+    final targetAfterRestore = AppRouter.pendingLocation;
+    AppRouter.pendingLocation = null;
 
     await auth.restoreSession();
     if (!mounted) return;
@@ -51,7 +61,13 @@ class _SplashScreenState extends State<SplashScreen>
       );
       if (!mounted) return;
       if (profile.activeProfile != null) {
-        context.go(RouteNames.home);
+        final canRestoreTarget = targetAfterRestore != null &&
+            targetAfterRestore.isNotEmpty &&
+            !targetAfterRestore.startsWith(RouteNames.splash) &&
+            !targetAfterRestore.startsWith(RouteNames.login) &&
+            !targetAfterRestore.startsWith(RouteNames.whoIsWatching) &&
+            !targetAfterRestore.startsWith(RouteNames.player);
+        context.go(canRestoreTarget ? targetAfterRestore : RouteNames.home);
       } else {
         context.go(RouteNames.whoIsWatching);
       }

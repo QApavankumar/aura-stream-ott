@@ -40,6 +40,10 @@ final GlobalKey<NavigatorState> shellProfileKey =
     GlobalKey<NavigatorState>(debugLabel: 'shellProfile');
 
 class AppRouter {
+  /// Preserves the deep-link URL requested on browser refresh (e.g. `/home`,
+  /// `/profile`, `/subscribe`, `/movie/:id`) until `restoreSession()` completes.
+  static String? pendingLocation;
+
   static final GoRouter router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: RouteNames.splash,
@@ -61,6 +65,12 @@ class AppRouter {
       try {
         final auth = Provider.of<AuthProvider>(context, listen: false);
         if (!auth.isAuthenticated) {
+          // On browser refresh / cold start on an authenticated route,
+          // restore persisted tokens via SplashScreen instead of bouncing to /login.
+          if (!auth.sessionRestored) {
+            pendingLocation = state.uri.toString();
+            return RouteNames.splash;
+          }
           return RouteNames.login;
         }
       } catch (_) {}

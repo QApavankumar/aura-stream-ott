@@ -18,6 +18,7 @@ class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _errorMessage;
   bool _sessionRestored = false;
+  Future<void>? _restoreFuture;
   bool _isVip = false;
   bool _isAdmin = false;
   String _subscriptionPlan = 'mobile_free';
@@ -35,6 +36,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
+  bool get sessionRestored => _sessionRestored;
   bool get isLiveBackend => _authService.isReady;
   bool get isVip => _isVip;
   bool get isAdmin => _isAdmin;
@@ -63,9 +65,19 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Restores persisted Node.js JWT/Refresh session from `flutter_secure_storage` on startup.
-  Future<void> restoreSession() async {
-    if (_sessionRestored) return;
-    _sessionRestored = true;
+  /// Memoized via `_restoreFuture` so concurrent callers never double-rotate a single-use refresh token.
+  Future<void> restoreSession() {
+    if (_sessionRestored) return Future.value();
+    if (_restoreFuture != null) return _restoreFuture!;
+    _restoreFuture = _performRestoreSession().whenComplete(() {
+      _sessionRestored = true;
+      _restoreFuture = null;
+      notifyListeners();
+    });
+    return _restoreFuture!;
+  }
+
+  Future<void> _performRestoreSession() async {
     _apiService.warmUpServer();
 
     try {
