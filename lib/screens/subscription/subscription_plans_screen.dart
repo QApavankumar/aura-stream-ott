@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/subscription_access.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../services/auth_api_service.dart';
 import '../../services/razorpay_checkout.dart';
 
@@ -158,14 +159,93 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
     return '₹$head,$tail';
   }
 
+  bool _isGuest(AuthProvider auth) =>
+      auth.currentUser == null || auth.currentUser!.id == 'guest_user';
+
+  Future<void> _exitGuestToAuth(String route) async {
+    final auth = context.read<AuthProvider>();
+    ProfileProvider? profileProvider;
+    try {
+      profileProvider = context.read<ProfileProvider>();
+    } catch (_) {}
+    final router = GoRouter.of(context);
+    await auth.logout();
+    if (profileProvider != null) {
+      await profileProvider.resetOnLogout();
+    }
+    router.go(route);
+  }
+
+  Future<void> _promptGuestSignIn(_PlanSpec plan) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.85),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surfaceDark,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: kUpgradeAmber.withValues(alpha: 0.45)),
+        ),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.lock_person_rounded,
+              color: kUpgradeAmber,
+              size: 24,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('Sign in to subscribe', style: AppTypography.titleLarge),
+            ),
+          ],
+        ),
+        content: Text(
+          "You're browsing as a Guest. Sign in or create a free Aura Stream account to purchase ${plan.name} so your subscription, billing receipts, and devices stay synced.",
+          style: AppTypography.bodySmall.copyWith(
+            color: AppColors.textSecondary,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Maybe Later'),
+          ),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.noirWhite,
+              side: const BorderSide(color: AppColors.glassBorderBright),
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _exitGuestToAuth(RouteNames.signup);
+            },
+            child: const Text('Create Account'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: kUpgradeAmber,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _exitGuestToAuth(RouteNames.login);
+            },
+            child: const Text(
+              'Sign In',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleSelectPlan(_PlanSpec plan) async {
     final auth = context.read<AuthProvider>();
-    if (auth.currentUser == null || auth.currentUser!.id == 'guest_user') {
-      _showSnack(
-        'Please sign in with an Aura Stream account to subscribe.',
-        isError: true,
-      );
-      context.push(RouteNames.login);
+    if (_isGuest(auth)) {
+      if (!plan.isPaid) return;
+      await _promptGuestSignIn(plan);
       return;
     }
 
@@ -379,7 +459,10 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
                   const SizedBox(height: 18),
                 ],
 
-                if (auth.isVip) ...[
+                if (_isGuest(auth)) ...[
+                  _buildGuestNoticeBanner(),
+                  const SizedBox(height: 18),
+                ] else if (auth.isVip) ...[
                   _buildActivePlanBanner(auth),
                   const SizedBox(height: 18),
                 ],
@@ -437,6 +520,84 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildGuestNoticeBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: kUpgradeAmber.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kUpgradeAmber.withValues(alpha: 0.45)),
+      ),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 12,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.lock_person_rounded,
+                color: kUpgradeAmber,
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "You're browsing as a Guest",
+                      style: AppTypography.titleMedium.copyWith(
+                        color: const Color(0xFFFDE68A),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Sign in or create a free account before subscribing so your plan, billing history, and devices stay synced.',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.noirWhite,
+                  side: const BorderSide(color: AppColors.glassBorderBright),
+                ),
+                onPressed: () => _exitGuestToAuth(RouteNames.signup),
+                child: const Text('Create Account'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: kUpgradeAmber,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () => _exitGuestToAuth(RouteNames.login),
+                child: const Text(
+                  'Sign In',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -692,15 +853,19 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
     required PlanTransitionCheck check,
     required bool isBusy,
   }) {
-    final label = !check.allowed
-        ? check.buttonLabel
-        : !plan.isPaid
-            ? 'Activate Mobile Free (₹0)'
-            : check.isUpgrade
-                ? 'Upgrade for ${_formatInr(price)} via Razorpay'
-                : 'Pay ${_formatInr(price)} via Razorpay';
+    final isGuest = _isGuest(context.read<AuthProvider>());
+    final isGuestFree = isGuest && !plan.isPaid;
+    final label = isGuest
+        ? (plan.isPaid ? 'Sign In to Subscribe' : 'Free as Guest')
+        : !check.allowed
+            ? check.buttonLabel
+            : !plan.isPaid
+                ? 'Activate Mobile Free (₹0)'
+                : check.isUpgrade
+                    ? 'Upgrade for ${_formatInr(price)} via Razorpay'
+                    : 'Pay ${_formatInr(price)} via Razorpay';
 
-    if (plan.isMostPopular && check.allowed) {
+    if (plan.isMostPopular && (isGuest || check.allowed)) {
       return InkWell(
         onTap: isBusy ? null : () => _handleSelectPlan(plan),
         borderRadius: BorderRadius.circular(12),
@@ -733,14 +898,15 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
       );
     }
 
+    final isDisabled = isBusy || isGuestFree || (!isGuest && !check.allowed);
+
     return SizedBox(
       height: 48,
       width: double.infinity,
       child: OutlinedButton(
-        onPressed:
-            (isBusy || !check.allowed) ? null : () => _handleSelectPlan(plan),
+        onPressed: isDisabled ? null : () => _handleSelectPlan(plan),
         style: OutlinedButton.styleFrom(
-          backgroundColor: !check.allowed
+          backgroundColor: isDisabled
               ? Colors.white.withValues(alpha: 0.06)
               : const Color(0xFF1A1A22),
           foregroundColor: Colors.white,
@@ -788,7 +954,27 @@ class _SubscriptionPlansScreenState extends State<SubscriptionPlansScreen> {
         children: [
           Text('Billing & Payment History', style: AppTypography.h3),
           const SizedBox(height: 14),
-          if (_loadingHistory)
+          if (_isGuest(context.read<AuthProvider>()))
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Sign in to view your billing & payment history.',
+                  style: AppTypography.bodySmall
+                      .copyWith(color: AppColors.textMuted),
+                ),
+                TextButton(
+                  onPressed: () => _exitGuestToAuth(RouteNames.login),
+                  child: const Text(
+                    'Sign In',
+                    style: TextStyle(color: kUpgradeAmber),
+                  ),
+                ),
+              ],
+            )
+          else if (_loadingHistory)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
               child: Center(

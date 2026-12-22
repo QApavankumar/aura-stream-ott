@@ -7,6 +7,7 @@ import 'package:aura_stream/providers/auth_provider.dart';
 import 'package:aura_stream/providers/profile_provider.dart';
 import 'package:aura_stream/screens/details/movie_detail_screen.dart';
 import 'package:aura_stream/widgets/common/responsive_hero_artwork.dart';
+import 'package:aura_stream/widgets/dialogs/vip_upgrade_dialog.dart';
 import 'package:aura_stream/widgets/feed/media_carousel_section.dart';
 import 'package:aura_stream/widgets/feed/noir_media_card.dart';
 
@@ -200,6 +201,31 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('Play Now'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('VipUpgradeDialog guides Guest users clearly to Sign In', (tester) async {
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(create: (_) => AuthProvider()),
+            ChangeNotifierProvider(create: (_) => ProfileProvider()),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: VipUpgradeDialog(
+                titleContext: 'Chandramukhi',
+                reasonLabel: 'Top Rated (8.5 IMDb)',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Sign in required to subscribe'), findsOneWidget);
+      expect(find.text('Sign In to Subscribe'), findsOneWidget);
+      expect(find.text('Create Free Account'), findsOneWidget);
+      expect(find.text('View All Plans (Monthly / Quarterly / Annual)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

@@ -6,12 +6,18 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/subscription_access.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/profile_provider.dart';
 import '../../screens/subscription/subscription_plans_screen.dart';
 import '../../services/auth_api_service.dart';
 import '../../services/razorpay_checkout.dart';
 
-/// Quick Razorpay Subscription Modal shown when a free user clicks a gated
-/// Top Rated / New Release / VIP title or taps Upgrade.
+/// Quick Razorpay Subscription Modal shown when a free or guest user clicks a
+/// gated Top Rated / New Release / VIP title or taps Upgrade.
+///
+/// For Guest accounts, follows standard OTT UX (Netflix / Prime / JioHotstar):
+/// previews plans clearly, explains why signing in is required inside the
+/// modal itself (never behind a dark barrier), and provides direct Sign In /
+/// Create Account actions.
 class VipUpgradeDialog extends StatefulWidget {
   final String? titleContext;
   final String? reasonLabel;
@@ -46,20 +52,35 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
   final AuthApiService _apiService = AuthApiService();
   String _selectedPlan = 'premium_4k';
   bool _isSubmitting = false;
+  String? _inlineError;
+
+  Future<void> _goToAuth(String route) async {
+    final auth = context.read<AuthProvider>();
+    ProfileProvider? profileProvider;
+    try {
+      profileProvider = context.read<ProfileProvider>();
+    } catch (_) {}
+
+    final router = GoRouter.of(context);
+    Navigator.pop(context, false);
+    await auth.logout();
+    if (profileProvider != null) {
+      await profileProvider.resetOnLogout();
+    }
+    router.go(route);
+  }
 
   Future<void> _payViaRazorpay() async {
     final auth = context.read<AuthProvider>();
     if (auth.currentUser?.id == 'guest_user' || auth.currentUser == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please sign in with an account to subscribe.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      await _goToAuth(RouteNames.login);
       return;
     }
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _inlineError = null;
+    });
     try {
       final order = await _apiService.createRazorpayOrder(
         plan: _selectedPlan,
@@ -94,13 +115,10 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
       if (!result.success ||
           result.paymentId == null ||
           result.signature == null) {
-        setState(() => _isSubmitting = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.errorMessage ?? 'Payment failed.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        setState(() {
+          _isSubmitting = false;
+          _inlineError = result.errorMessage ?? 'Payment could not be completed.';
+        });
         return;
       }
 
@@ -131,19 +149,19 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      setState(() {
+        _isSubmitting = false;
+        _inlineError = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final isGuest =
+        auth.currentUser == null || auth.currentUser!.id == 'guest_user';
+
     final superCheck = SubscriptionAccess.validateTransition(
       isVip: auth.isVip,
       currentPlan: auth.subscriptionPlan,
@@ -163,6 +181,7 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
     final activeCheck =
         _selectedPlan == 'premium_4k' ? premiumCheck : superCheck;
     final amountLabel = _selectedPlan == 'premium_4k' ? '₹499' : '₹299';
+    final canTapPrimary = !_isSubmitting && (isGuest || activeCheck.allowed);
 
     return Dialog(
       backgroundColor: AppColors.surfaceDark,
@@ -172,7 +191,7 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -203,41 +222,140 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
                 style: AppTypography.bodySmall
                     .copyWith(color: AppColors.textSecondary),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               _PlanOption(
                 title: 'Super',
-                subtitle: superCheck.allowed
+                subtitle: superCheck.allowed || isGuest
                     ? '1080p Full HD • 2 screens • Top Rated & New Movies'
                     : superCheck.helperMessage ?? superCheck.buttonLabel,
                 price: '₹299 / 3 mos',
                 selected: _selectedPlan == 'super',
-                enabled: superCheck.allowed,
-                onTap: () => setState(() => _selectedPlan = 'super'),
+                enabled: isGuest || superCheck.allowed,
+                onTap: () => setState(() {
+                  _selectedPlan = 'super';
+                  _inlineError = null;
+                }),
               ),
               const SizedBox(height: 12),
               _PlanOption(
                 title: 'Premium 4K (Most Popular)',
-                subtitle: premiumCheck.allowed
+                subtitle: premiumCheck.allowed || isGuest
                     ? '4K Dolby Vision • 4 screens • Ad-Free Movies & Shows'
                     : premiumCheck.helperMessage ?? premiumCheck.buttonLabel,
                 price: '₹499 / 3 mos',
                 selected: _selectedPlan == 'premium_4k',
-                enabled: premiumCheck.allowed,
-                onTap: () => setState(() => _selectedPlan = 'premium_4k'),
+                enabled: isGuest || premiumCheck.allowed,
+                onTap: () => setState(() {
+                  _selectedPlan = 'premium_4k';
+                  _inlineError = null;
+                }),
               ),
-              const SizedBox(height: 22),
+
+              if (isGuest) ...[
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: kUpgradeAmber.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: kUpgradeAmber.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.lock_person_rounded,
+                          color: kUpgradeAmber,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Sign in required to subscribe',
+                              style: AppTypography.bodySmall.copyWith(
+                                color: const Color(0xFFFDE68A),
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              "You're browsing as a Guest. Sign in or create a free account so your subscription, billing history, and devices stay synced.",
+                              style: AppTypography.bodySmall.copyWith(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: 12,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              if (_inlineError != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.6),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: Color(0xFFFCA5A5),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _inlineError!,
+                          style: const TextStyle(
+                            color: Color(0xFFFECACA),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 20),
 
               InkWell(
-                onTap: (_isSubmitting || !activeCheck.allowed)
-                    ? null
-                    : _payViaRazorpay,
+                onTap: canTapPrimary
+                    ? (isGuest
+                        ? () => _goToAuth(RouteNames.login)
+                        : _payViaRazorpay)
+                    : null,
                 borderRadius: BorderRadius.circular(999),
                 child: Container(
                   height: 48,
                   decoration: BoxDecoration(
-                    gradient: activeCheck.allowed ? kUpgradeGradient : null,
-                    color: activeCheck.allowed
+                    gradient:
+                        (isGuest || activeCheck.allowed) ? kUpgradeGradient : null,
+                    color: (isGuest || activeCheck.allowed)
                         ? null
                         : Colors.white.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(999),
@@ -253,13 +371,15 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
                           ),
                         )
                       : Text(
-                          !activeCheck.allowed
-                              ? activeCheck.buttonLabel
-                              : activeCheck.isUpgrade
-                                  ? 'Upgrade for $amountLabel via Razorpay'
-                                  : 'Pay $amountLabel via Razorpay',
+                          isGuest
+                              ? 'Sign In to Subscribe'
+                              : !activeCheck.allowed
+                                  ? activeCheck.buttonLabel
+                                  : activeCheck.isUpgrade
+                                      ? 'Upgrade for $amountLabel via Razorpay'
+                                      : 'Pay $amountLabel via Razorpay',
                           style: TextStyle(
-                            color: activeCheck.allowed
+                            color: (isGuest || activeCheck.allowed)
                                 ? Colors.white
                                 : AppColors.textMuted,
                             fontWeight: FontWeight.w800,
@@ -268,7 +388,34 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
                         ),
                 ),
               ),
-              const SizedBox(height: 10),
+
+              if (isGuest) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed: () => _goToAuth(RouteNames.signup),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.noirWhite,
+                      side: const BorderSide(
+                        color: AppColors.glassBorderBright,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    child: const Text(
+                      'Create Free Account',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 6),
               TextButton(
                 onPressed: () {
                   final title = widget.titleContext;
@@ -276,8 +423,11 @@ class _VipUpgradeDialogState extends State<VipUpgradeDialog> {
                   context.push(RouteNames.subscribe, extra: title);
                 },
                 child: const Text(
-                  'Compare All Plans (Monthly / Quarterly / Annual)',
-                  style: TextStyle(color: AppColors.textSecondary, fontSize: 12.5),
+                  'View All Plans (Monthly / Quarterly / Annual)',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12.5,
+                  ),
                 ),
               ),
             ],
@@ -313,46 +463,47 @@ class _PlanOption extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1.0 : 0.6,
         child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.cardSurface : AppColors.background,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? kUpgradeAmber : AppColors.glassBorder,
-            width: selected ? 1.5 : 1.0,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.cardSurface : AppColors.background,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? kUpgradeAmber : AppColors.glassBorder,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                color: selected ? kUpgradeAmber : AppColors.textMuted,
+                size: 20,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppTypography.titleMedium),
+                    Text(
+                      subtitle,
+                      style: AppTypography.bodySmall
+                          .copyWith(color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                price,
+                style: AppTypography.titleMedium.copyWith(
+                  color: selected ? kUpgradeAmber : AppColors.noirWhite,
+                ),
+              ),
+            ],
           ),
         ),
-        child: Row(
-          children: [
-            Icon(
-              selected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              color: selected ? kUpgradeAmber : AppColors.textMuted,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: AppTypography.titleMedium),
-                  Text(
-                    subtitle,
-                    style: AppTypography.bodySmall
-                        .copyWith(color: AppColors.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              price,
-              style: AppTypography.titleMedium
-                  .copyWith(color: selected ? kUpgradeAmber : AppColors.noirWhite),
-            ),
-          ],
-        ),
-      ),
       ),
     );
   }
