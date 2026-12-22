@@ -17,6 +17,7 @@ import 'package:aura_stream/widgets/player/subtitle_overlay.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
+import '../../services/web_hls_player.dart';
 import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 
 /// Represents one playable item in a series/episode queue.
@@ -82,9 +83,12 @@ class VideoPlayerScreen extends StatefulWidget {
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     with SingleTickerProviderStateMixin {
-  // MediaKit Player & VideoController
-  late final Player _player;
-  late final VideoController _controller;
+  // Playback Engines: dedicated Web HLS engine (hls.js 1.5.20) for Web `.m3u8`,
+  // and MediaKit Player for native platforms and non-HLS web media (MP4/WebM).
+  Player? _player;
+  VideoController? _controller;
+  WebHlsPlayerController? _webHls;
+  bool _usingWebHls = false;
 
   // Stream Subscriptions
   final List<StreamSubscription> _subscriptions = [];
@@ -93,8 +97,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isPlaying = false;
   bool _isBuffering = true;
   bool _isAutoplayRestricted = false;
-  bool _pendingWebHlsPlay = false;
-  Timer? _webHlsErrorTimer;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
@@ -224,11 +226,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           state.progress > 0.02 &&
           state.progress < 0.95) {
         _savedResumeFraction = state.progress;
-        if (!_didResumeFromHistory && _duration.inSeconds > 10 && mounted) {
-          _didResumeFromHistory = true;
-          final targetMs = (_duration.inMilliseconds * state.progress).round();
-          _player.seek(Duration(milliseconds: targetMs));
-        }
+        _maybeResumeFromHistory(_duration);
       }
     } catch (_) {}
   }
@@ -252,13 +250,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _initializePlayer() {
-    _player = Player();
-    _controller = VideoController(_player);
+    _loadStream();
+  }
 
-    // Subscribe to state streams
+  void _ensureNativePlayer() {
+    if (_player != null) return;
+    final player = Player();
+    _player = player;
+    _controller = VideoController(player);
+
     _subscriptions.add(
-      _player.stream.playing.listen((playing) {
-        if (!mounted) return;
+      player.stream.playing.listen((playing) {
+        if (!mounted || _usingWebHls) return;
         setState(() {
           _isPlaying = playing;
         });
@@ -271,8 +274,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _subscriptions.add(
-      _player.stream.buffering.listen((buffering) {
-        if (!mounted) return;
+      player.stream.buffering.listen((buffering) {
+        if (!mounted || _usingWebHls) return;
         setState(() {
           _isBuffering = buffering;
         });
@@ -280,8 +283,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _subscriptions.add(
-      _player.stream.position.listen((pos) {
-        if (!mounted || _isSeeking) return;
+      player.stream.position.listen((pos) {
+        if (!mounted || _isSeeking || _usingWebHls) return;
         setState(() {
           _position = pos;
         });
@@ -289,27 +292,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _subscriptions.add(
-      _player.stream.duration.listen((dur) {
-        if (!mounted) return;
+      player.stream.duration.listen((dur) {
+        if (!mounted || _usingWebHls) return;
         setState(() {
           _duration = dur;
         });
-        if (_pendingWebHlsPlay && dur > Duration.zero) {
-          _startPendingWebHlsPlayback();
-        }
-        if (!_didResumeFromHistory &&
-            _savedResumeFraction != null &&
-            dur.inSeconds > 10) {
-          _didResumeFromHistory = true;
-          final targetMs = (dur.inMilliseconds * _savedResumeFraction!).round();
-          _player.seek(Duration(milliseconds: targetMs));
-        }
+        _maybeResumeFromHistory(dur);
       }),
     );
 
     _subscriptions.add(
-      _player.stream.tracks.listen((tracks) {
-        if (!mounted) return;
+      player.stream.tracks.listen((tracks) {
+        if (!mounted || _usingWebHls) return;
         _nativeAudioTracks = tracks.audio
             .where((t) => t.id != 'auto' && t.id != 'no')
             .toList();
@@ -323,19 +317,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _subscriptions.add(
-      _player.stream.completed.listen((completed) {
-        if (!mounted || !completed) return;
-        _syncWatchProgress();
-        if (widget.playlist.isNotEmpty &&
-            _currentPlaylistIndex + 1 < widget.playlist.length) {
-          _playPlaylistIndex(_currentPlaylistIndex + 1);
-        }
+      player.stream.completed.listen((completed) {
+        if (!mounted || !completed || _usingWebHls) return;
+        _handleCompleted();
       }),
     );
 
     _subscriptions.add(
-      _player.stream.buffer.listen((buf) {
-        if (!mounted) return;
+      player.stream.buffer.listen((buf) {
+        if (!mounted || _usingWebHls) return;
         setState(() {
           _buffered = buf;
         });
@@ -343,85 +333,168 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     );
 
     _subscriptions.add(
-      _player.stream.error.listen((err) {
-        if (!mounted) return;
-        final errLower = err.toLowerCase();
-        final isAutoplay = errLower.contains("didn't interact") ||
-            errLower.contains("notallowederror") ||
-            errLower.contains("autoplay") ||
-            errLower.contains("play() failed") ||
-            errLower.contains("user didn't interact") ||
-            errLower.contains("play failed");
-
-        final isTransientWebHlsError = kIsWeb &&
-            _isHlsUrl(_activeVideoUrl) &&
-            _pendingWebHlsPlay &&
-            _duration == Duration.zero &&
-            errLower.contains('no supported source');
-        if (isTransientWebHlsError) {
-          return;
-        }
-
-        setState(() {
-          _isAutoplayRestricted = isAutoplay;
-          _errorMessage = isAutoplay ? null : (err.isNotEmpty ? err : 'Stream playback error');
-          _isBuffering = false;
-          if (isAutoplay) {
-            _showControls = true;
-          }
-        });
+      player.stream.error.listen((err) {
+        if (!mounted || _usingWebHls) return;
+        _handleStreamError(err);
       }),
     );
+  }
 
-    _loadStream();
+  void _ensureWebHlsPlayer() {
+    if (_webHls != null) return;
+    _webHls = WebHlsPlayerController(
+      callbacks: WebHlsCallbacks(
+        onPlayingChanged: (playing) {
+          if (!mounted || !_usingWebHls) return;
+          setState(() => _isPlaying = playing);
+          if (playing) {
+            _startAutoHideTimer();
+          } else {
+            _cancelAutoHideTimer();
+          }
+        },
+        onBufferingChanged: (buffering) {
+          if (!mounted || !_usingWebHls) return;
+          setState(() => _isBuffering = buffering);
+        },
+        onPositionChanged: (pos) {
+          if (!mounted || _isSeeking || !_usingWebHls) return;
+          setState(() => _position = pos);
+        },
+        onDurationChanged: (dur) {
+          if (!mounted || !_usingWebHls) return;
+          setState(() => _duration = dur);
+          _maybeResumeFromHistory(dur);
+        },
+        onBufferedChanged: (buf) {
+          if (!mounted || !_usingWebHls) return;
+          setState(() => _buffered = buf);
+        },
+        onCompleted: () {
+          if (!mounted || !_usingWebHls) return;
+          _handleCompleted();
+        },
+        onError: (err) {
+          if (!mounted || !_usingWebHls) return;
+          _handleStreamError(err);
+        },
+      ),
+    );
+  }
+
+  void _maybeResumeFromHistory(Duration dur) {
+    if (!_didResumeFromHistory &&
+        _savedResumeFraction != null &&
+        dur.inSeconds > 10 &&
+        mounted) {
+      _didResumeFromHistory = true;
+      final targetMs = (dur.inMilliseconds * _savedResumeFraction!).round();
+      _engineSeek(Duration(milliseconds: targetMs));
+    }
+  }
+
+  void _handleCompleted() {
+    _syncWatchProgress();
+    if (widget.playlist.isNotEmpty &&
+        _currentPlaylistIndex + 1 < widget.playlist.length) {
+      _playPlaylistIndex(_currentPlaylistIndex + 1);
+    }
+  }
+
+  void _handleStreamError(String err) {
+    final errLower = err.toLowerCase();
+    final isAutoplay = errLower.contains("didn't interact") ||
+        errLower.contains("notallowederror") ||
+        errLower.contains("autoplay") ||
+        errLower.contains("play() failed") ||
+        errLower.contains("user didn't interact") ||
+        errLower.contains("play failed");
+
+    setState(() {
+      _isAutoplayRestricted = isAutoplay;
+      _errorMessage =
+          isAutoplay ? null : (err.isNotEmpty ? err : 'Stream playback error');
+      _isBuffering = false;
+      if (isAutoplay) {
+        _showControls = true;
+      }
+    });
+  }
+
+  void _enginePlay() {
+    if (_usingWebHls) {
+      _webHls?.play();
+    } else {
+      _player?.play();
+    }
+  }
+
+  void _enginePlayOrPause() {
+    if (_usingWebHls) {
+      _webHls?.playOrPause();
+    } else {
+      _player?.playOrPause();
+    }
+  }
+
+  void _engineSeek(Duration target) {
+    if (_usingWebHls) {
+      _webHls?.seek(target);
+    } else {
+      _player?.seek(target);
+    }
+  }
+
+  void _engineSetVolume(double vol0To100) {
+    if (_usingWebHls) {
+      _webHls?.setVolume(vol0To100);
+    } else {
+      _player?.setVolume(vol0To100);
+    }
+  }
+
+  void _engineSetRate(double rate) {
+    if (_usingWebHls) {
+      _webHls?.setRate(rate);
+    } else {
+      _player?.setRate(rate);
+    }
   }
 
   bool _isHlsUrl(String url) => url.toLowerCase().contains('.m3u8');
 
-  void _startPendingWebHlsPlayback() {
-    if (!_pendingWebHlsPlay) return;
-    _pendingWebHlsPlay = false;
-    _webHlsErrorTimer?.cancel();
-    _webHlsErrorTimer = null;
-    if (mounted) {
-      setState(() => _isBuffering = false);
-    }
-    _player.play();
-  }
-
   void _loadStream() {
-    _webHlsErrorTimer?.cancel();
-    _webHlsErrorTimer = null;
     final url = _activeVideoUrl.trim();
-    final deferPlayForWebHls = kIsWeb && _isHlsUrl(url);
+    final useWebHls = kIsWeb && _isHlsUrl(url);
 
     setState(() {
+      _usingWebHls = useWebHls;
       _errorMessage = null;
       _isAutoplayRestricted = false;
       _isBuffering = true;
-      _pendingWebHlsPlay = deferPlayForWebHls;
     });
 
-    if (deferPlayForWebHls) {
-      _webHlsErrorTimer = Timer(const Duration(seconds: 12), () {
-        if (!mounted || !_pendingWebHlsPlay || _duration > Duration.zero) return;
-        setState(() {
-          _pendingWebHlsPlay = false;
-          _isBuffering = false;
-          _errorMessage =
-              'Unable to load HLS video stream. Please check the URL or retry.';
-        });
-      });
+    if (useWebHls) {
+      _player?.pause();
+      _ensureWebHlsPlayer();
+      _webHls!.setObjectFit(_screenMode.boxFit);
+      _webHls!.setVolume((_isMuted ? 0.0 : _volume) * 100.0);
+      _webHls!.setRate(_playbackSpeed);
+      _webHls!.open(
+        url,
+        play: true,
+        maxAllowedHeight: _maxAllowedQualityHeight(context),
+      );
+      return;
     }
 
+    _webHls?.pause();
+    _ensureNativePlayer();
     try {
-      // Wait for hls.js to attach MediaSource before calling play() on Web HLS streams
-      _player.open(Media(url), play: !deferPlayForWebHls);
+      _player!.open(Media(url), play: true);
     } catch (e) {
-      _pendingWebHlsPlay = false;
-      _webHlsErrorTimer?.cancel();
       setState(() {
-        _errorMessage = 'Failed to load HLS stream: $e';
+        _errorMessage = 'Failed to load stream: $e';
         _isBuffering = false;
       });
     }
@@ -444,7 +517,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     final idx = speeds.indexOf(_playbackSpeed);
     final next = speeds[(idx + 1) % speeds.length];
     setState(() => _playbackSpeed = next);
-    _player.setRate(next);
+    _engineSetRate(next);
     _startAutoHideTimer();
   }
 
@@ -521,11 +594,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       setState(() {
         _isAutoplayRestricted = false;
       });
-      _player.play();
+      _enginePlay();
       _startAutoHideTimer();
       return;
     }
-    _player.playOrPause();
+    _enginePlayOrPause();
     _startAutoHideTimer();
   }
 
@@ -536,7 +609,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     setState(() {
       _position = target;
     });
-    _player.seek(target);
+    _engineSeek(target);
     _startAutoHideTimer();
   }
 
@@ -577,7 +650,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _volume = val;
       _isMuted = val == 0.0;
     });
-    _player.setVolume(val * 100.0);
+    _engineSetVolume(val * 100.0);
     _startAutoHideTimer();
   }
 
@@ -586,9 +659,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _isMuted = !_isMuted;
     });
     if (_isMuted) {
-      _player.setVolume(0.0);
+      _engineSetVolume(0.0);
     } else {
-      _player.setVolume((_volume > 0 ? _volume : 0.5) * 100.0);
+      _engineSetVolume((_volume > 0 ? _volume : 0.5) * 100.0);
     }
     _startAutoHideTimer();
   }
@@ -600,6 +673,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _screenMode = modes[nextIndex];
       _isHalfScreen = _screenMode == ScreenMode.halfScreen;
     });
+    _webHls?.setObjectFit(_screenMode.boxFit);
     _startAutoHideTimer();
   }
 
@@ -616,16 +690,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _applySubtitleSelection(SubtitleTrackOption sub) {
-    if (sub.id == 'off') {
-      _player.setSubtitleTrack(SubtitleTrack.no());
-    } else if (_nativeSubtitleTracks.isNotEmpty) {
-      final matched = _nativeSubtitleTracks.firstWhere(
-        (t) =>
-            (t.language ?? '').toLowerCase().contains(sub.id.toLowerCase()) ||
-            (t.title ?? '').toLowerCase().contains(sub.label.toLowerCase()),
-        orElse: () => _nativeSubtitleTracks.first,
-      );
-      _player.setSubtitleTrack(matched);
+    if (!_usingWebHls && _player != null) {
+      if (sub.id == 'off') {
+        _player!.setSubtitleTrack(SubtitleTrack.no());
+      } else if (_nativeSubtitleTracks.isNotEmpty) {
+        final matched = _nativeSubtitleTracks.firstWhere(
+          (t) =>
+              (t.language ?? '').toLowerCase().contains(sub.id.toLowerCase()) ||
+              (t.title ?? '').toLowerCase().contains(sub.label.toLowerCase()),
+          orElse: () => _nativeSubtitleTracks.first,
+        );
+        _player!.setSubtitleTrack(matched);
+      }
     }
 
     setState(() {
@@ -671,31 +747,37 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _applyVideoQuality(QualityOption quality) {
-    if (quality.id == 'auto') {
-      _player.setVideoTrack(VideoTrack.auto());
-    } else if (_nativeVideoTracks.isNotEmpty) {
-      final targetHeight = switch (quality.id) {
-        '4k' => 2160,
-        '1080p' => 1080,
-        '720p' => 720,
-        '480p' => 480,
-        _ => 1080,
-      };
-      VideoTrack? bestMatch;
-      var smallestDiff = 1 << 30;
-      for (final track in _nativeVideoTracks) {
-        final h = track.h;
-        if (h == null || h <= 0) continue;
-        final diff = (h - targetHeight).abs();
-        if (diff < smallestDiff) {
-          smallestDiff = diff;
-          bestMatch = track;
+    final targetHeight = switch (quality.id) {
+      '4k' => 2160,
+      '1080p' => 1080,
+      '720p' => 720,
+      '480p' => 480,
+      _ => null,
+    };
+
+    if (_usingWebHls && _webHls != null) {
+      _webHls!.setMaxAllowedHeight(_maxAllowedQualityHeight(context));
+      _webHls!.selectQualityHeight(targetHeight);
+    } else if (!kIsWeb && _player != null) {
+      if (targetHeight == null) {
+        _player!.setVideoTrack(VideoTrack.auto());
+      } else if (_nativeVideoTracks.isNotEmpty) {
+        VideoTrack? bestMatch;
+        var smallestDiff = 1 << 30;
+        for (final track in _nativeVideoTracks) {
+          final h = track.h;
+          if (h == null || h <= 0) continue;
+          final diff = (h - targetHeight).abs();
+          if (diff < smallestDiff) {
+            smallestDiff = diff;
+            bestMatch = track;
+          }
         }
-      }
-      if (bestMatch != null) {
-        _player.setVideoTrack(bestMatch);
-      } else {
-        _player.setVideoTrack(VideoTrack.auto());
+        if (bestMatch != null) {
+          _player!.setVideoTrack(bestMatch);
+        } else {
+          _player!.setVideoTrack(VideoTrack.auto());
+        }
       }
     }
 
@@ -722,7 +804,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   @override
   void dispose() {
     _progressSyncTimer?.cancel();
-    _webHlsErrorTimer?.cancel();
     _syncWatchProgress();
     _cancelAutoHideTimer();
     _subtitleToastTimer?.cancel();
@@ -730,9 +811,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     for (final s in _subscriptions) {
       s.cancel();
     }
-    _player.dispose();
+    _webHls?.dispose();
+    _player?.dispose();
     _restoreOrientationsAndUI();
     super.dispose();
+  }
+
+  Widget _buildVideoSurface() {
+    if (_usingWebHls && _webHls != null) {
+      return _webHls!.buildView();
+    }
+    final ctrl = _controller;
+    if (ctrl == null) {
+      return const ColoredBox(color: Colors.black);
+    }
+    return Video(
+      controller: ctrl,
+      controls: NoVideoControls,
+      fit: _screenMode.boxFit,
+    );
   }
 
   @override
@@ -770,20 +867,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ? Align(
                   alignment: Alignment.center,
                   child: SizedBox(
+                    width: double.infinity,
                     height: MediaQuery.of(context).size.height * 0.5,
-                    child: Video(
-                      controller: _controller,
-                      controls: NoVideoControls,
-                      fit: BoxFit.contain,
-                    ),
+                    child: _buildVideoSurface(),
                   ),
                 )
-              : Center(
-                  child: Video(
-                    controller: _controller,
-                    controls: NoVideoControls,
-                    fit: _screenMode.boxFit,
-                  ),
+              : Positioned.fill(
+                  child: _buildVideoSurface(),
                 ),
 
           // 2. Gesture Detector for Screen Taps & Double Taps
@@ -949,14 +1039,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               selectedQuality: _selectedQuality,
               maxAllowedHeight: _maxAllowedQualityHeight(context),
               onAudioSelected: (audio) {
-                if (_nativeAudioTracks.isNotEmpty) {
+                if (!kIsWeb &&
+                    !_usingWebHls &&
+                    _player != null &&
+                    _nativeAudioTracks.isNotEmpty) {
                   final matched = _nativeAudioTracks.firstWhere(
                     (t) => (t.language ?? '')
                         .toLowerCase()
                         .contains(audio.id.toLowerCase()),
                     orElse: () => _nativeAudioTracks.first,
                   );
-                  _player.setAudioTrack(matched);
+                  _player!.setAudioTrack(matched);
                 }
                 setState(() {
                   _selectedAudio = audio;
