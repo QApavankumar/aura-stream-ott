@@ -276,11 +276,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _isBuffering = buffering;
         });
-        // On Flutter Web, media_kit opens HLS (.m3u8) with play:false to avoid
-        // rejecting element.play() before hls.js attaches MediaSource.
-        if (_pendingWebHlsPlay && !buffering) {
-          _startPendingWebHlsPlayback();
-        }
       }),
     );
 
@@ -388,6 +383,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _pendingWebHlsPlay = false;
     _webHlsErrorTimer?.cancel();
     _webHlsErrorTimer = null;
+    if (mounted) {
+      setState(() => _isBuffering = false);
+    }
     _player.play();
   }
 
