@@ -222,24 +222,28 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
             _hasError = true;
             _statusMessage = 'Mux failed to process this video. Please try another file.';
           });
-        } else if (attempts >= 60) {
+        } else if (attempts >= 240) {
           _pollTimer?.cancel();
           setState(() {
             _isPolling = false;
             _statusMessage =
-                'Still transcoding on Mux. Save now — webhook will auto-fill URL when ready.';
+                'Still transcoding on Mux. Save now — click Check Status or reopen Edit later to auto-fill the URL.';
           });
         }
       } catch (_) {
-        if (attempts >= 60 && mounted) {
+        if (attempts >= 240 && mounted) {
           _pollTimer?.cancel();
-          setState(() => _isPolling = false);
+          setState(() {
+            _isPolling = false;
+            _statusMessage =
+                'Could not reach status endpoint. Save now — click Check Status or reopen Edit to retry.';
+          });
         }
       }
     }
 
     check();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => check());
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) => check());
   }
 
   Future<void> _deleteCurrentAsset() async {
@@ -420,6 +424,31 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
                   icon: const Icon(Icons.close_rounded, size: 17),
                   label: const Text(
                     'Cancel',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ),
+            if (!_isUploading &&
+                !_isPolling &&
+                (_uploadId ?? '').isNotEmpty &&
+                (_muxStatus == 'preparing' || _muxStatus == 'uploading'))
+              SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  onPressed: () => _startPolling(_uploadId!),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.noirWhite,
+                    side: const BorderSide(color: AppColors.glassBorderBright),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text(
+                    'Check Status',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 12.5,
