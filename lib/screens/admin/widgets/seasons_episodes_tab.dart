@@ -4,6 +4,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../services/supabase_admin_service.dart';
 import '../../../widgets/common/cinema_image.dart';
 import 'media_upload_field.dart';
+import 'mux_video_upload_field.dart';
 
 /// Series, Seasons & Episodes Manager tab.
 class SeasonsEpisodesTab extends StatefulWidget {
@@ -137,6 +138,10 @@ class _SeasonsEpisodesTabState extends State<SeasonsEpisodesTab> {
     final videoCtrl =
         TextEditingController(text: existing?['video_url']?.toString() ?? '');
     bool saving = false;
+    String? muxAssetId = existing?['mux_asset_id']?.toString();
+    String? muxPlaybackId = existing?['mux_playback_id']?.toString();
+    String? muxUploadId = existing?['mux_upload_id']?.toString();
+    String? muxStatus = existing?['mux_status']?.toString();
 
     await showDialog<void>(
       context: context,
@@ -198,12 +203,27 @@ class _SeasonsEpisodesTabState extends State<SeasonsEpisodesTab> {
                     bucketFolder: 'episodes',
                   ),
                   const SizedBox(height: 12),
-                  MediaUploadField(
+                  MuxVideoUploadField(
                     controller: videoCtrl,
-                    label: 'Episode Video (.mp4 / Mux .m3u8)',
-                    hintText: 'https://...mp4 or upload to media/videos',
-                    bucketFolder: 'videos',
-                    isVideo: true,
+                    label: 'Episode Video (Mux Auto HLS / .m3u8 / .mp4)',
+                    hintText: 'https://stream.mux.com/...m3u8 or paste URL',
+                    targetType: 'episode',
+                    targetId: existing?['id']?.toString(),
+                    initialAssetId: muxAssetId,
+                    initialPlaybackId: muxPlaybackId,
+                    initialUploadId: muxUploadId,
+                    initialStatus: muxStatus,
+                    onMuxMetadataChanged: ({
+                      assetId,
+                      playbackId,
+                      uploadId,
+                      status,
+                    }) {
+                      muxAssetId = assetId;
+                      muxPlaybackId = playbackId;
+                      muxUploadId = uploadId;
+                      muxStatus = status;
+                    },
                   ),
                 ],
               ),
@@ -233,6 +253,10 @@ class _SeasonsEpisodesTabState extends State<SeasonsEpisodesTab> {
                         'synopsis': synopsisCtrl.text.trim(),
                         'thumbnail_url': thumbCtrl.text.trim(),
                         'video_url': videoCtrl.text.trim(),
+                        'mux_asset_id': muxAssetId,
+                        'mux_playback_id': muxPlaybackId,
+                        'mux_upload_id': muxUploadId,
+                        'mux_status': muxStatus ?? 'ready',
                       };
                       if (existing?['id'] != null) {
                         payload['id'] = existing!['id'];

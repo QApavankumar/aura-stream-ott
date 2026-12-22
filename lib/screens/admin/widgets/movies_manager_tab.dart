@@ -4,6 +4,7 @@ import '../../../core/theme/app_typography.dart';
 import '../../../services/supabase_admin_service.dart';
 import '../../../widgets/common/cinema_image.dart';
 import 'media_upload_field.dart';
+import 'mux_video_upload_field.dart';
 
 /// Movies & Hero Carousel Manager tab with instant flag toggles and full CRUD.
 class MoviesManagerTab extends StatefulWidget {
@@ -168,6 +169,10 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
     bool isFeatured = existing?['is_featured'] == true;
     bool isPublished = existing?['is_published'] != false;
     bool isSaving = false;
+    String? muxAssetId = existing?['mux_asset_id']?.toString();
+    String? muxPlaybackId = existing?['mux_playback_id']?.toString();
+    String? muxUploadId = existing?['mux_upload_id']?.toString();
+    String? muxStatus = existing?['mux_status']?.toString();
 
     final List<Map<String, String>> castList = ((existing?['cast_crew'] as List?) ?? [])
         .whereType<Map>()
@@ -329,12 +334,27 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                         labelText: 'Homepage Display Priority (lower = first)'),
                   ),
                   const SizedBox(height: 12),
-                  MediaUploadField(
+                  MuxVideoUploadField(
                     controller: videoCtrl,
-                    label: 'Full Movie Video URL (.mp4 / Mux .m3u8)',
-                    hintText: 'https://...mp4 or upload to media/videos',
-                    bucketFolder: 'videos',
-                    isVideo: true,
+                    label: 'Full Movie Video (Mux Auto HLS / .m3u8 / .mp4)',
+                    hintText: 'https://stream.mux.com/...m3u8 or paste URL',
+                    targetType: 'movie',
+                    targetId: existing?['id']?.toString(),
+                    initialAssetId: muxAssetId,
+                    initialPlaybackId: muxPlaybackId,
+                    initialUploadId: muxUploadId,
+                    initialStatus: muxStatus,
+                    onMuxMetadataChanged: ({
+                      assetId,
+                      playbackId,
+                      uploadId,
+                      status,
+                    }) {
+                      muxAssetId = assetId;
+                      muxPlaybackId = playbackId;
+                      muxUploadId = uploadId;
+                      muxStatus = status;
+                    },
                   ),
                   const SizedBox(height: 12),
                   MediaUploadField(
@@ -509,6 +529,10 @@ class _MoviesManagerTabState extends State<MoviesManagerTab> {
                           'trailer_thumbnail_url': trailerThumbCtrl.text.trim(),
                           'video_url': videoCtrl.text.trim(),
                           'trailer_url': trailerCtrl.text.trim(),
+                          'mux_asset_id': muxAssetId,
+                          'mux_playback_id': muxPlaybackId,
+                          'mux_upload_id': muxUploadId,
+                          'mux_status': muxStatus ?? 'ready',
                           'genres': genres,
                           'year': int.tryParse(yearCtrl.text.trim()) ?? 2025,
                           'rating':

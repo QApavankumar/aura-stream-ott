@@ -44,6 +44,11 @@ const env = {
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
   razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
 
+  // Mux Video Cloud (Direct Upload & Auto HLS — server-side only!)
+  muxTokenId: process.env.MUX_TOKEN_ID || '',
+  muxTokenSecret: process.env.MUX_TOKEN_SECRET || '',
+  muxWebhookSecret: process.env.MUX_WEBHOOK_SECRET || '',
+
   // Public Supabase Auth verification settings (used only to verify Admin Portal bearer tokens)
   supabaseUrl:
     process.env.SUPABASE_URL || 'https://dpivpsnsumkzddhstvfm.supabase.co',

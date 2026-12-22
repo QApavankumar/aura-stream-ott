@@ -8,9 +8,11 @@ class AudioSubtitleDrawer extends StatefulWidget {
   final AudioTrackOption selectedAudio;
   final SubtitleTrackOption selectedSubtitle;
   final QualityOption selectedQuality;
+  final int maxAllowedHeight;
   final ValueChanged<AudioTrackOption> onAudioSelected;
   final ValueChanged<SubtitleTrackOption> onSubtitleSelected;
   final ValueChanged<QualityOption> onQualitySelected;
+  final ValueChanged<QualityOption>? onLockedQualityTapped;
   final VoidCallback onClose;
 
   const AudioSubtitleDrawer({
@@ -18,9 +20,11 @@ class AudioSubtitleDrawer extends StatefulWidget {
     required this.selectedAudio,
     required this.selectedSubtitle,
     required this.selectedQuality,
+    this.maxAllowedHeight = 2160,
     required this.onAudioSelected,
     required this.onSubtitleSelected,
     required this.onQualitySelected,
+    this.onLockedQualityTapped,
     required this.onClose,
   });
 
@@ -256,11 +260,25 @@ class _AudioSubtitleDrawerState extends State<AudioSubtitleDrawer>
         const SizedBox(height: 12),
         ...QualityOption.defaultQualities.map((quality) {
           final isSelected = widget.selectedQuality.id == quality.id;
+          final requiredHeight = switch (quality.id) {
+            '4k' => 2160,
+            '1080p' => 1080,
+            '720p' => 720,
+            '480p' => 480,
+            _ => 0,
+          };
+          final isLocked = requiredHeight > widget.maxAllowedHeight;
+          final tierTag = requiredHeight >= 2160 ? 'PREMIUM 4K' : 'SUPER';
+
           return Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               onTap: () {
+                if (isLocked) {
+                  widget.onLockedQualityTapped?.call(quality);
+                  return;
+                }
                 widget.onQualitySelected(quality);
               },
               child: AnimatedContainer(
@@ -270,7 +288,7 @@ class _AudioSubtitleDrawerState extends State<AudioSubtitleDrawer>
                   vertical: 11,
                 ),
                 decoration: PlayerTheme.neonPillDecoration(
-                  isSelected: isSelected,
+                  isSelected: isSelected && !isLocked,
                   accentColor: PlayerTheme.cyanAccent,
                 ),
                 child: Row(
@@ -303,29 +321,41 @@ class _AudioSubtitleDrawerState extends State<AudioSubtitleDrawer>
                           Text(
                             quality.label,
                             style: TextStyle(
-                              color: isSelected
-                                  ? PlayerTheme.textMain
-                                  : PlayerTheme.textMuted,
+                              color: isLocked
+                                  ? PlayerTheme.textDim
+                                  : isSelected
+                                      ? PlayerTheme.textMain
+                                      : PlayerTheme.textMuted,
                               fontSize: 13,
-                              fontWeight: isSelected
+                              fontWeight: isSelected && !isLocked
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                             ),
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            quality.resolution,
+                            isLocked
+                                ? 'Requires $tierTag plan'
+                                : quality.resolution,
                             style: TextStyle(
-                              color: isSelected
-                                  ? PlayerTheme.cyanAccent
-                                  : PlayerTheme.textDim,
+                              color: isLocked
+                                  ? const Color(0xFFF59E0B)
+                                  : isSelected
+                                      ? PlayerTheme.cyanAccent
+                                      : PlayerTheme.textDim,
                               fontSize: 10,
                             ),
                           ),
                         ],
                       ),
                     ),
-                    if (isSelected)
+                    if (isLocked)
+                      const Icon(
+                        Icons.lock_rounded,
+                        color: Color(0xFFF59E0B),
+                        size: 16,
+                      )
+                    else if (isSelected)
                       Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(

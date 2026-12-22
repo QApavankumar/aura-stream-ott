@@ -438,4 +438,87 @@ class SupabaseAdminService {
     }
     return decoded;
   }
+
+  // =========================================================================
+  // 9. MUX VIDEO CLOUD (DIRECT UPLOAD, STATUS POLLING & ASSET CLEANUP)
+  // =========================================================================
+
+  Future<Map<String, dynamic>> createMuxDirectUpload({
+    required String targetType,
+    String? targetId,
+  }) async {
+    final token = _requireAdminAccessToken();
+    final uri = Uri.parse('$_backendBaseUrl/api/video/mux/direct-upload');
+    final response = await http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'targetType': targetType,
+            if (targetId != null && targetId.trim().isNotEmpty)
+              'targetId': targetId.trim(),
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode >= 400 || decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Could not create Mux upload URL.',
+      );
+    }
+    return Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  Future<Map<String, dynamic>> fetchMuxUploadStatus({
+    required String uploadId,
+    String? targetType,
+    String? targetId,
+  }) async {
+    final token = _requireAdminAccessToken();
+    final uri = Uri.parse('$_backendBaseUrl/api/video/mux/status/$uploadId')
+        .replace(queryParameters: {
+      if (targetType != null && targetType.isNotEmpty) 'targetType': targetType,
+      if (targetId != null && targetId.isNotEmpty) 'targetId': targetId,
+    });
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    ).timeout(const Duration(seconds: 45));
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode >= 400 || decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Unable to check Mux status.',
+      );
+    }
+    return Map<String, dynamic>.from(decoded['data'] as Map);
+  }
+
+  Future<void> deleteMuxAsset(String assetId) async {
+    final token = _requireAdminAccessToken();
+    final uri = Uri.parse('$_backendBaseUrl/api/video/mux/asset/$assetId');
+    final response = await http.delete(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+    ).timeout(const Duration(seconds: 45));
+
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    if (response.statusCode >= 400 || decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Failed to delete Mux asset.',
+      );
+    }
+  }
 }

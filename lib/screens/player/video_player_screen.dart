@@ -13,8 +13,10 @@ import 'package:aura_stream/widgets/player/audio_subtitle_drawer.dart';
 import 'package:aura_stream/widgets/player/player_controls.dart';
 import 'package:aura_stream/widgets/player/skip_indicator.dart';
 import 'package:aura_stream/widgets/player/subtitle_overlay.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
+import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 
 /// Represents one playable item in a series/episode queue.
 class PlayerPlaylistEntry {
@@ -895,6 +897,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               selectedAudio: _selectedAudio,
               selectedSubtitle: _selectedSubtitle,
               selectedQuality: _selectedQuality,
+              maxAllowedHeight: _maxAllowedQualityHeight(context),
               onAudioSelected: (audio) {
                 if (_nativeAudioTracks.isNotEmpty) {
                   final matched = _nativeAudioTracks.firstWhere(
@@ -915,6 +918,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               onQualitySelected: (quality) {
                 _applyVideoQuality(quality);
               },
+              onLockedQualityTapped: (quality) {
+                setState(() => _isDrawerOpen = false);
+                VipUpgradeDialog.show(
+                  context,
+                  titleContext: '${quality.label} Streaming',
+                  reasonLabel: quality.id == '4k'
+                      ? 'Requires Premium 4K'
+                      : 'Requires Super or Premium 4K',
+                );
+              },
               onClose: () {
                 setState(() {
                   _isDrawerOpen = false;
@@ -928,6 +941,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         ),
       ),
     );
+  }
+
+  int _maxAllowedQualityHeight(BuildContext context) {
+    try {
+      final q = context.read<AuthProvider>().maxQuality.toLowerCase();
+      if (q.contains('4k') || q.contains('2160')) return 2160;
+      if (q.contains('1080')) return 1080;
+      return 720;
+    } catch (_) {
+      return 720;
+    }
   }
 
   Widget _buildSubtitleToast() {

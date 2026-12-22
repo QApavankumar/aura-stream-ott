@@ -6,6 +6,7 @@ const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const viewerRoutes = require('./routes/viewerRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
+const muxRoutes = require('./routes/muxRoutes');
 
 const app = express();
 
@@ -44,7 +45,8 @@ app.use(
     verify: (req, _res, buf) => {
       if (
         req.originalUrl &&
-        req.originalUrl.startsWith('/api/payments/razorpay/webhook')
+        (req.originalUrl.startsWith('/api/payments/razorpay/webhook') ||
+          req.originalUrl.startsWith('/api/video/mux/webhook'))
       ) {
         req.rawBody = buf.toString('utf8');
       }
@@ -60,6 +62,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/viewer', viewerRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/video/mux', muxRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: 'Endpoint not found.' });
