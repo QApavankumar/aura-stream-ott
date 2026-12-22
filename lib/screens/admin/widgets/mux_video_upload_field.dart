@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_typography.dart';
@@ -48,6 +47,7 @@ class MuxVideoUploadField extends StatefulWidget {
 class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
   final SupabaseAdminService _admin = SupabaseAdminService();
   Timer? _pollTimer;
+  MuxUploadCancelToken? _cancelToken;
 
   bool _isUploading = false;
   bool _isPolling = false;
@@ -76,21 +76,9 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
 
   @override
   void dispose() {
+    _cancelToken?.cancel();
     _pollTimer?.cancel();
     super.dispose();
-  }
-
-  static String _mimeForExt(String ext) {
-    switch (ext) {
-      case 'mov':
-        return 'video/quicktime';
-      case 'webm':
-        return 'video/webm';
-      case 'mkv':
-        return 'video/x-matroska';
-      default:
-        return 'video/mp4';
-    }
   }
 
   Future<void> _pickAndUploadToMux() async {
@@ -101,21 +89,26 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
     });
 
     try {
-      final PlatformFile? file = await FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: ['mp4', 'mov', 'mkv', 'webm', 'm4v'],
-      );
+      final PickedMuxVideo? file = await pickVideoFileForMux();
       if (file == null) return;
+
+      final cancelToken = MuxUploadCancelToken();
+      _cancelToken = cancelToken;
 
       setState(() {
         _isUploading = true;
-        _statusMessage = 'Requesting Mux direct upload URL...';
+        _statusMessage =
+            'Preparing resumable upload for ${file.name} (${formatMuxBytes(file.sizeBytes)})...';
       });
 
       final uploadData = await _admin.createMuxDirectUpload(
         targetType: widget.targetType,
         targetId: widget.targetId,
       );
+
+      if (cancelToken.isCancelled) {
+        throw const MuxUploadCancelledException();
+      }
 
       final uploadId = (uploadData['uploadId'] ?? '').toString();
       final uploadUrl = (uploadData['uploadUrl'] ?? '').toString();
@@ -132,27 +125,29 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
         status: 'uploading',
       );
 
-      final bytes = await file.readAsBytes();
-      final ext = file.name.split('.').last.toLowerCase();
-
       if (mounted) {
-        setState(() => _statusMessage = 'Uploading ${file.name} to Mux...');
+        setState(() {
+          _statusMessage =
+              'Uploading ${file.name} — 0 B / ${formatMuxBytes(file.sizeBytes)} (0%)';
+        });
       }
 
-      await uploadBytesToMuxUrl(
+      await uploadPickedVideoToMuxUrl(
         uploadUrl: uploadUrl,
-        bytes: bytes,
-        contentType: _mimeForExt(ext),
-        onProgress: (p) {
+        file: file,
+        cancelToken: cancelToken,
+        onProgress: (p, uploaded, total) {
           if (mounted) {
             setState(() {
               _uploadProgress = p;
-              _statusMessage = 'Uploading to Mux... ${(p * 100).round()}%';
+              _statusMessage =
+                  'Uploading ${file.name} — ${formatMuxBytes(uploaded)} / ${formatMuxBytes(total)} (${(p * 100).round()}%)';
             });
           }
         },
       );
 
+      _cancelToken = null;
       if (!mounted) return;
       setState(() {
         _isUploading = false;
@@ -160,11 +155,22 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
         _statusMessage = 'Upload complete! Transcoding adaptive HLS on Mux...';
       });
       _startPolling(uploadId);
+    } on MuxUploadCancelledException {
+      _cancelToken = null;
+      if (!mounted) return;
+      setState(() {
+        _isUploading = false;
+        _hasError = false;
+        _muxStatus = _assetId != null ? 'ready' : null;
+        _statusMessage = 'Upload cancelled.';
+      });
     } catch (e) {
+      _cancelToken = null;
       if (!mounted) return;
       setState(() {
         _isUploading = false;
         _hasError = true;
+        _muxStatus = 'errored';
         _statusMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
@@ -397,7 +403,31 @@ class _MuxVideoUploadFieldState extends State<MuxVideoUploadField> {
                 ),
               ),
             ),
-            if (hasAsset)
+            if (_isUploading)
+              SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  onPressed: () => _cancelToken?.cancel(),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: BorderSide(
+                      color: AppColors.error.withValues(alpha: 0.6),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                  label: const Text(
+                    'Cancel',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ),
+            if (hasAsset && !_isUploading)
               IconButton(
                 tooltip: 'Delete video from Mux (free quota)',
                 onPressed: _isDeleting ? null : _deleteCurrentAsset,
