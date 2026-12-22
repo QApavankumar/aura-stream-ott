@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -92,6 +93,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _isPlaying = false;
   bool _isBuffering = true;
   bool _isAutoplayRestricted = false;
+  bool _pendingWebHlsPlay = false;
+  Timer? _webHlsErrorTimer;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
@@ -273,6 +276,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _isBuffering = buffering;
         });
+        // On Flutter Web, media_kit opens HLS (.m3u8) with play:false to avoid
+        // rejecting element.play() before hls.js attaches MediaSource.
+        if (_pendingWebHlsPlay && !buffering) {
+          _startPendingWebHlsPlayback();
+        }
       }),
     );
 
@@ -291,6 +299,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         setState(() {
           _duration = dur;
         });
+        if (_pendingWebHlsPlay && dur > Duration.zero) {
+          _startPendingWebHlsPlayback();
+        }
         if (!_didResumeFromHistory &&
             _savedResumeFraction != null &&
             dur.inSeconds > 10) {
@@ -347,6 +358,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             errLower.contains("user didn't interact") ||
             errLower.contains("play failed");
 
+        final isTransientWebHlsError = kIsWeb &&
+            _isHlsUrl(_activeVideoUrl) &&
+            _pendingWebHlsPlay &&
+            _duration == Duration.zero &&
+            errLower.contains('no supported source');
+        if (isTransientWebHlsError) {
+          return;
+        }
+
         setState(() {
           _isAutoplayRestricted = isAutoplay;
           _errorMessage = isAutoplay ? null : (err.isNotEmpty ? err : 'Stream playback error');
@@ -361,16 +381,47 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _loadStream();
   }
 
+  bool _isHlsUrl(String url) => url.toLowerCase().contains('.m3u8');
+
+  void _startPendingWebHlsPlayback() {
+    if (!_pendingWebHlsPlay) return;
+    _pendingWebHlsPlay = false;
+    _webHlsErrorTimer?.cancel();
+    _webHlsErrorTimer = null;
+    _player.play();
+  }
+
   void _loadStream() {
+    _webHlsErrorTimer?.cancel();
+    _webHlsErrorTimer = null;
+    final url = _activeVideoUrl.trim();
+    final deferPlayForWebHls = kIsWeb && _isHlsUrl(url);
+
     setState(() {
       _errorMessage = null;
       _isAutoplayRestricted = false;
       _isBuffering = true;
+      _pendingWebHlsPlay = deferPlayForWebHls;
     });
 
+    if (deferPlayForWebHls) {
+      _webHlsErrorTimer = Timer(const Duration(seconds: 12), () {
+        if (!mounted || !_pendingWebHlsPlay || _duration > Duration.zero) return;
+        setState(() {
+          _pendingWebHlsPlay = false;
+          _isBuffering = false;
+          _errorMessage =
+              'Unable to load HLS video stream. Please check the URL or retry.';
+        });
+      });
+    }
+
     try {
-      _player.open(Media(_activeVideoUrl));
+      // Wait for hls.js to attach MediaSource before calling play() on Web HLS streams
+      _player.open(Media(url), play: !deferPlayForWebHls);
     } catch (e) {
+      _pendingWebHlsPlay = false;
+      _webHlsErrorTimer?.cancel();
       setState(() {
         _errorMessage = 'Failed to load HLS stream: $e';
         _isBuffering = false;
@@ -673,6 +724,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   @override
   void dispose() {
     _progressSyncTimer?.cancel();
+    _webHlsErrorTimer?.cancel();
     _syncWatchProgress();
     _cancelAutoHideTimer();
     _subtitleToastTimer?.cancel();
