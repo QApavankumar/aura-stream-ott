@@ -203,74 +203,25 @@ class _PlayerTimelineState extends State<PlayerTimeline> {
           },
         ),
 
-        // Timestamps and Stream Metadata Bar
+        // Timestamps Bar
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Current timestamp
-            Row(
-              children: [
-                Text(
-                  _formatDuration(displayTime),
-                  style: const TextStyle(
-                    color: PlayerTheme.textMain,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                Text(
-                  ' / ${_formatDuration(widget.duration)}',
-                  style: const TextStyle(
-                    color: PlayerTheme.textMuted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w400,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ],
-            ),
-
-            // Live HLS Stream Badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: PlayerTheme.cyanAccent.withOpacity(0.3),
-                  width: 0.8,
-                ),
+            Text(
+              _formatDuration(displayTime),
+              style: const TextStyle(
+                color: PlayerTheme.textMain,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: PlayerTheme.emeraldAccent,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: PlayerTheme.emeraldAccent.withOpacity(0.8),
-                          blurRadius: 6,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'HLS LIVE STREAM',
-                    style: TextStyle(
-                      color: PlayerTheme.textMuted,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ],
+            ),
+            Text(
+              ' / ${_formatDuration(widget.duration)}',
+              style: const TextStyle(
+                color: PlayerTheme.textMuted,
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 0.5,
               ),
             ),
           ],

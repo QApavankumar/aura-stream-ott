@@ -7,16 +7,15 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 
-import 'package:aura_stream/models/subtitle_data.dart';
 import 'package:aura_stream/models/track_models.dart';
 import 'package:aura_stream/theme/player_theme.dart';
-import 'package:aura_stream/widgets/player/audio_subtitle_drawer.dart';
 import 'package:aura_stream/widgets/player/player_controls.dart';
+import 'package:aura_stream/widgets/player/player_settings_menu.dart';
 import 'package:aura_stream/widgets/player/skip_indicator.dart';
-import 'package:aura_stream/widgets/player/subtitle_overlay.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../services/supabase_media_service.dart';
+import '../../services/web_fullscreen.dart';
 import '../../services/web_hls_player.dart';
 import '../../widgets/dialogs/vip_upgrade_dialog.dart';
 
@@ -93,6 +92,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   // Stream Subscriptions
   final List<StreamSubscription> _subscriptions = [];
 
+  static const _autoQuality = QualityOption(
+    id: 'auto',
+    label: 'Auto',
+    resolution: 'Adaptive bitrate',
+    badge: 'Auto',
+  );
+  static const _defaultAudio = AudioTrackOption(
+    id: 'default',
+    label: 'Default',
+    languageCode: '',
+    formatInfo: '',
+  );
+  static const _offSubtitle = SubtitleTrackOption(
+    id: 'off',
+    label: 'Off',
+    languageCode: '',
+  );
+
   // Playback State
   bool _isPlaying = false;
   bool _isBuffering = true;
@@ -103,7 +120,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   double _volume = 1.0;
   bool _isMuted = false;
   double _playbackSpeed = 1.0;
-  bool _isFullscreen = true;
+  bool _isFullscreen = !kIsWeb;
+  VoidCallback? _cancelFullscreenListener;
   String? _errorMessage;
 
   // Playlist & Resume State
@@ -127,15 +145,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _skipIsForward = true;
   int _skipCounter = 0;
 
-  // Mock Track Selections
-  AudioTrackOption _selectedAudio = AudioTrackOption.defaultTracks.first;
-  SubtitleTrackOption _selectedSubtitle =
-      SubtitleTrackOption.defaultSubtitles.first;
-  QualityOption _selectedQuality = QualityOption.defaultQualities.first;
+  // Real Stream Track Lists & Selections (never fake languages or fake 4K)
+  List<AudioTrackOption> _availableAudioTracks = const [_defaultAudio];
+  List<SubtitleTrackOption> _availableSubtitleTracks = const [_offSubtitle];
+  List<QualityOption> _availableQualities = const [_autoQuality];
+  AudioTrackOption _selectedAudio = _defaultAudio;
+  SubtitleTrackOption _selectedSubtitle = _offSubtitle;
+  QualityOption _selectedQuality = _autoQuality;
 
-  // Subtitle Toast Notification State
+  // Brief OSD Toast Notification State (volume, quality, audio, captions)
   bool _showSubtitleToast = false;
   String? _subtitleToastMessage;
+  IconData _osdToastIcon = Icons.info_outline_rounded;
   Timer? _subtitleToastTimer;
 
   // Screen Mode (BoxFit / sizing)
@@ -177,8 +198,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         ? widget.initialPlaylistIndex.clamp(0, widget.playlist.length - 1)
         : 0;
 
-    // 1. Lock screen to landscape & immersive mode
-    _lockLandscapeAndImmersive();
+    // 1. Lock screen to landscape & immersive mode on native; sync browser fullscreen on Web
+    if (kIsWeb) {
+      _isFullscreen = isWebFullscreen();
+      _cancelFullscreenListener = listenWebFullscreenChange((fs) {
+        if (mounted) {
+          setState(() => _isFullscreen = fs);
+        }
+      });
+    } else {
+      _lockLandscapeAndImmersive();
+    }
 
     // 2. Setup Animation
     _controlsFadeController = AnimationController(
@@ -313,6 +343,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         _nativeVideoTracks = tracks.video
             .where((t) => t.id != 'auto' && t.id != 'no')
             .toList();
+        _syncNativeTrackOptions();
       }),
     );
 
@@ -378,8 +409,177 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
           if (!mounted || !_usingWebHls) return;
           _handleStreamError(err);
         },
+        onLevelsLoaded: (levels) {
+          if (!mounted || !_usingWebHls) return;
+          _syncWebQualityLevels(levels);
+        },
+        onAudioTracksLoaded: (tracks) {
+          if (!mounted || !_usingWebHls) return;
+          _syncWebAudioTracks(tracks);
+        },
+        onAudioTrackChanged: (idx) {
+          if (!mounted || !_usingWebHls) return;
+          final targetId = 'hls_a_$idx';
+          final matched = _availableAudioTracks.where((t) => t.id == targetId);
+          if (matched.isNotEmpty) {
+            setState(() => _selectedAudio = matched.first);
+          }
+        },
+        onSubtitleTracksLoaded: (tracks) {
+          if (!mounted || !_usingWebHls) return;
+          _syncWebSubtitleTracks(tracks);
+        },
+        onSubtitleTrackChanged: (idx) {
+          if (!mounted || !_usingWebHls) return;
+          if (idx < 0) {
+            setState(() => _selectedSubtitle = _offSubtitle);
+            return;
+          }
+          final targetId = 'hls_s_$idx';
+          final matched =
+              _availableSubtitleTracks.where((t) => t.id == targetId);
+          if (matched.isNotEmpty) {
+            setState(() => _selectedSubtitle = matched.first);
+          }
+        },
       ),
     );
+  }
+
+  void _syncWebQualityLevels(List<WebHlsQualityLevel> levels) {
+    final byTier = <int, WebHlsQualityLevel>{};
+    for (final lvl in levels) {
+      final tier = lvl.tierHeight;
+      if (tier <= 0) continue;
+      final existing = byTier[tier];
+      if (existing == null || lvl.bitrate > existing.bitrate) {
+        byTier[tier] = lvl;
+      }
+    }
+    final sortedTiers = byTier.keys.toList()..sort((a, b) => b.compareTo(a));
+    final list = <QualityOption>[
+      _autoQuality,
+      for (final tier in sortedTiers)
+        QualityOption(
+          id: 'lvl_${byTier[tier]!.index}',
+          label: byTier[tier]!.tierLabel,
+          resolution: '${byTier[tier]!.width} × ${byTier[tier]!.height}',
+          badge: byTier[tier]!.tierLabel,
+        ),
+    ];
+    setState(() {
+      _availableQualities = list;
+      if (!list.any((q) => q.id == _selectedQuality.id)) {
+        _selectedQuality = _autoQuality;
+      }
+    });
+  }
+
+  void _syncWebAudioTracks(List<WebHlsAudioTrack> tracks) {
+    final list = tracks.isEmpty
+        ? const [_defaultAudio]
+        : [
+            for (final t in tracks)
+              AudioTrackOption(
+                id: 'hls_a_${t.index}',
+                label: t.name,
+                languageCode: t.language,
+                formatInfo: '',
+              ),
+          ];
+    setState(() {
+      _availableAudioTracks = list;
+      if (!list.any((a) => a.id == _selectedAudio.id)) {
+        _selectedAudio = list.first;
+      }
+    });
+  }
+
+  void _syncWebSubtitleTracks(List<WebHlsSubtitleTrack> tracks) {
+    final list = <SubtitleTrackOption>[
+      _offSubtitle,
+      for (final t in tracks)
+        SubtitleTrackOption(
+          id: 'hls_s_${t.index}',
+          label: t.name,
+          languageCode: t.language,
+        ),
+    ];
+    setState(() {
+      _availableSubtitleTracks = list;
+      if (!list.any((s) => s.id == _selectedSubtitle.id)) {
+        _selectedSubtitle = _offSubtitle;
+      }
+    });
+  }
+
+  void _syncNativeTrackOptions() {
+    final audioList = _nativeAudioTracks.isEmpty
+        ? const [_defaultAudio]
+        : [
+            for (var i = 0; i < _nativeAudioTracks.length; i++)
+              AudioTrackOption(
+                id: 'nat_a_${_nativeAudioTracks[i].id}',
+                label: (_nativeAudioTracks[i].title ?? '').trim().isNotEmpty
+                    ? _nativeAudioTracks[i].title!.trim()
+                    : (_nativeAudioTracks[i].language ?? '').trim().isNotEmpty
+                        ? _nativeAudioTracks[i].language!.trim().toUpperCase()
+                        : (_nativeAudioTracks.length > 1
+                            ? 'Track ${i + 1}'
+                            : 'Default'),
+                languageCode: _nativeAudioTracks[i].language ?? '',
+                formatInfo: '',
+              ),
+          ];
+
+    final subList = <SubtitleTrackOption>[
+      _offSubtitle,
+      for (var i = 0; i < _nativeSubtitleTracks.length; i++)
+        SubtitleTrackOption(
+          id: 'nat_s_${_nativeSubtitleTracks[i].id}',
+          label: (_nativeSubtitleTracks[i].title ?? '').trim().isNotEmpty
+              ? _nativeSubtitleTracks[i].title!.trim()
+              : (_nativeSubtitleTracks[i].language ?? '').trim().isNotEmpty
+                  ? _nativeSubtitleTracks[i].language!.trim().toUpperCase()
+                  : 'Caption ${i + 1}',
+          languageCode: _nativeSubtitleTracks[i].language ?? '',
+        ),
+    ];
+
+    final byTier = <int, VideoTrack>{};
+    for (final t in _nativeVideoTracks) {
+      final tier = canonicalVideoTierHeight(t.w ?? 0, t.h ?? 0);
+      if (tier <= 0) continue;
+      byTier.putIfAbsent(tier, () => t);
+    }
+    final sortedTiers = byTier.keys.toList()..sort((a, b) => b.compareTo(a));
+    final qList = <QualityOption>[
+      _autoQuality,
+      for (final tier in sortedTiers)
+        QualityOption(
+          id: 'nat_v_${byTier[tier]!.id}',
+          label: canonicalVideoTierLabel(
+              byTier[tier]!.w ?? 0, byTier[tier]!.h ?? 0),
+          resolution: '${byTier[tier]!.w ?? 0} × ${byTier[tier]!.h ?? 0}',
+          badge: canonicalVideoTierLabel(
+              byTier[tier]!.w ?? 0, byTier[tier]!.h ?? 0),
+        ),
+    ];
+
+    setState(() {
+      _availableAudioTracks = audioList;
+      if (!audioList.any((a) => a.id == _selectedAudio.id)) {
+        _selectedAudio = audioList.first;
+      }
+      _availableSubtitleTracks = subList;
+      if (!subList.any((s) => s.id == _selectedSubtitle.id)) {
+        _selectedSubtitle = _offSubtitle;
+      }
+      _availableQualities = qList;
+      if (!qList.any((q) => q.id == _selectedQuality.id)) {
+        _selectedQuality = _autoQuality;
+      }
+    });
   }
 
   void _maybeResumeFromHistory(Duration dur) {
@@ -472,6 +672,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       _errorMessage = null;
       _isAutoplayRestricted = false;
       _isBuffering = true;
+      _availableAudioTracks = const [_defaultAudio];
+      _availableSubtitleTracks = const [_offSubtitle];
+      _availableQualities = const [_autoQuality];
+      _selectedAudio = _defaultAudio;
+      _selectedSubtitle = _offSubtitle;
+      _selectedQuality = _autoQuality;
     });
 
     if (useWebHls) {
@@ -521,22 +727,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _startAutoHideTimer();
   }
 
-  void _handleToggleFullscreen() {
-    setState(() => _isFullscreen = !_isFullscreen);
-    if (_isFullscreen) {
-      _lockLandscapeAndImmersive();
+  Future<void> _handleToggleFullscreen() async {
+    if (kIsWeb) {
+      final nowFullscreen = await toggleWebFullscreen();
+      if (mounted) {
+        setState(() => _isFullscreen = nowFullscreen);
+      }
     } else {
-      _restoreOrientationsAndUI();
+      setState(() => _isFullscreen = !_isFullscreen);
+      if (_isFullscreen) {
+        _lockLandscapeAndImmersive();
+      } else {
+        _restoreOrientationsAndUI();
+      }
     }
     _startAutoHideTimer();
   }
 
-  // Auto-Hide Controls
+  // Auto-Hide Controls (snappy hide shortly after mouse stops moving)
   void _startAutoHideTimer() {
     _cancelAutoHideTimer();
     if (!_isPlaying || _isSeeking || _isDrawerOpen) return;
 
-    _autoHideTimer = Timer(const Duration(seconds: 4), () {
+    _autoHideTimer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted && _isPlaying && !_isSeeking && !_isDrawerOpen) {
         setState(() {
           _showControls = false;
@@ -645,6 +858,45 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _startAutoHideTimer();
   }
 
+  void _showOsdToast(String message, {required IconData icon}) {
+    setState(() {
+      _subtitleToastMessage = message;
+      _osdToastIcon = icon;
+      _showSubtitleToast = true;
+    });
+    _subtitleToastTimer?.cancel();
+    _subtitleToastTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() => _showSubtitleToast = false);
+      }
+    });
+  }
+
+  void _adjustVolume(double delta) {
+    final base = _isMuted ? 0.0 : _volume;
+    final next = (base + delta).clamp(0.0, 1.0);
+    setState(() {
+      _volume = next == 0.0 ? _volume : next;
+      if (next == 0.0) {
+        _isMuted = true;
+      } else {
+        _volume = next;
+        _isMuted = false;
+      }
+    });
+    _engineSetVolume(next * 100.0);
+    final pct = (next * 100).round();
+    _showOsdToast(
+      pct == 0 ? 'Muted' : 'Volume: $pct%',
+      icon: pct == 0
+          ? Icons.volume_off_rounded
+          : pct < 50
+              ? Icons.volume_down_rounded
+              : Icons.volume_up_rounded,
+    );
+    _startAutoHideTimer();
+  }
+
   void _handleVolumeChanged(double val) {
     setState(() {
       _volume = val;
@@ -658,11 +910,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     setState(() {
       _isMuted = !_isMuted;
     });
-    if (_isMuted) {
-      _engineSetVolume(0.0);
-    } else {
-      _engineSetVolume((_volume > 0 ? _volume : 0.5) * 100.0);
+    final targetVol = _isMuted ? 0.0 : (_volume > 0 ? _volume : 0.5);
+    if (!_isMuted && _volume == 0.0) {
+      _volume = 0.5;
     }
+    _engineSetVolume(targetVol * 100.0);
+    _showOsdToast(
+      _isMuted ? 'Muted' : 'Volume: ${(targetVol * 100).round()}%',
+      icon: _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+    );
     _startAutoHideTimer();
   }
 
@@ -678,47 +934,68 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _handleToggleSubtitles() {
-    final subOptions = SubtitleTrackOption.defaultSubtitles;
-    // Cycle between Off -> Telugu -> English -> Hindi -> Spanish -> Off
+    if (_availableSubtitleTracks.length <= 1) {
+      _showOsdToast(
+        'No captions available',
+        icon: Icons.closed_caption_disabled_rounded,
+      );
+      return;
+    }
     final currentIndex =
-        subOptions.indexWhere((s) => s.id == _selectedSubtitle.id);
-    final nextIndex = (currentIndex + 1) % subOptions.length;
-    final nextSub = subOptions[nextIndex];
-
-    _applySubtitleSelection(nextSub);
+        _availableSubtitleTracks.indexWhere((s) => s.id == _selectedSubtitle.id);
+    final nextIndex = (currentIndex + 1) % _availableSubtitleTracks.length;
+    _applySubtitleSelection(_availableSubtitleTracks[nextIndex]);
     _startAutoHideTimer();
   }
 
+  void _applyAudioSelection(AudioTrackOption audio) {
+    if (_usingWebHls && _webHls != null) {
+      if (audio.id.startsWith('hls_a_')) {
+        final idx = int.tryParse(audio.id.substring(6));
+        if (idx != null) {
+          _webHls!.selectAudioTrack(idx);
+        }
+      }
+    } else if (!kIsWeb && _player != null && audio.id.startsWith('nat_a_')) {
+      final rawId = audio.id.substring(6);
+      final matched = _nativeAudioTracks.where((t) => t.id == rawId);
+      if (matched.isNotEmpty) {
+        _player!.setAudioTrack(matched.first);
+      }
+    }
+    setState(() => _selectedAudio = audio);
+    _showOsdToast('Audio: ${audio.label}', icon: Icons.graphic_eq_rounded);
+  }
+
   void _applySubtitleSelection(SubtitleTrackOption sub) {
-    if (!_usingWebHls && _player != null) {
+    if (_usingWebHls && _webHls != null) {
+      if (sub.id == 'off') {
+        _webHls!.selectSubtitleTrack(-1);
+      } else if (sub.id.startsWith('hls_s_')) {
+        final idx = int.tryParse(sub.id.substring(6));
+        if (idx != null) {
+          _webHls!.selectSubtitleTrack(idx);
+        }
+      }
+    } else if (!_usingWebHls && _player != null) {
       if (sub.id == 'off') {
         _player!.setSubtitleTrack(SubtitleTrack.no());
-      } else if (_nativeSubtitleTracks.isNotEmpty) {
-        final matched = _nativeSubtitleTracks.firstWhere(
-          (t) =>
-              (t.language ?? '').toLowerCase().contains(sub.id.toLowerCase()) ||
-              (t.title ?? '').toLowerCase().contains(sub.label.toLowerCase()),
-          orElse: () => _nativeSubtitleTracks.first,
-        );
-        _player!.setSubtitleTrack(matched);
+      } else if (sub.id.startsWith('nat_s_')) {
+        final rawId = sub.id.substring(6);
+        final matched = _nativeSubtitleTracks.where((t) => t.id == rawId);
+        if (matched.isNotEmpty) {
+          _player!.setSubtitleTrack(matched.first);
+        }
       }
     }
 
-    setState(() {
-      _selectedSubtitle = sub;
-      _subtitleToastMessage =
-          sub.id == 'off' ? 'Subtitles: Off' : 'Subtitles: ${sub.label}';
-      _showSubtitleToast = true;
-    });
-
-    _subtitleToastTimer?.cancel();
-    _subtitleToastTimer = Timer(const Duration(milliseconds: 2200), () {
-      if (mounted) {
-        setState(() {
-          _showSubtitleToast = false;
-        });
-      }
-    });
+    setState(() => _selectedSubtitle = sub);
+    _showOsdToast(
+      sub.id == 'off' ? 'Captions: Off' : 'Captions: ${sub.label}',
+      icon: sub.id == 'off'
+          ? Icons.closed_caption_disabled_rounded
+          : Icons.closed_caption_rounded,
+    );
   }
 
   void _syncWatchProgress() {
@@ -747,54 +1024,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _applyVideoQuality(QualityOption quality) {
-    final targetHeight = switch (quality.id) {
-      '4k' => 2160,
-      '1080p' => 1080,
-      '720p' => 720,
-      '480p' => 480,
-      _ => null,
-    };
-
     if (_usingWebHls && _webHls != null) {
       _webHls!.setMaxAllowedHeight(_maxAllowedQualityHeight(context));
-      _webHls!.selectQualityHeight(targetHeight);
+      if (quality.id == 'auto') {
+        _webHls!.selectQualityLevel(null);
+      } else if (quality.id.startsWith('lvl_')) {
+        final lvlIdx = int.tryParse(quality.id.substring(4));
+        _webHls!.selectQualityLevel(lvlIdx);
+      }
     } else if (!kIsWeb && _player != null) {
-      if (targetHeight == null) {
+      if (quality.id == 'auto') {
         _player!.setVideoTrack(VideoTrack.auto());
-      } else if (_nativeVideoTracks.isNotEmpty) {
-        VideoTrack? bestMatch;
-        var smallestDiff = 1 << 30;
-        for (final track in _nativeVideoTracks) {
-          final h = track.h;
-          if (h == null || h <= 0) continue;
-          final diff = (h - targetHeight).abs();
-          if (diff < smallestDiff) {
-            smallestDiff = diff;
-            bestMatch = track;
-          }
-        }
-        if (bestMatch != null) {
-          _player!.setVideoTrack(bestMatch);
-        } else {
-          _player!.setVideoTrack(VideoTrack.auto());
+      } else if (quality.id.startsWith('nat_v_')) {
+        final rawId = quality.id.substring(6);
+        final matched = _nativeVideoTracks.where((t) => t.id == rawId);
+        if (matched.isNotEmpty) {
+          _player!.setVideoTrack(matched.first);
         }
       }
     }
 
-    setState(() {
-      _selectedQuality = quality;
-      _subtitleToastMessage = 'Quality: ${quality.label}';
-      _showSubtitleToast = true;
-    });
-
-    _subtitleToastTimer?.cancel();
-    _subtitleToastTimer = Timer(const Duration(milliseconds: 2200), () {
-      if (mounted) {
-        setState(() {
-          _showSubtitleToast = false;
-        });
-      }
-    });
+    setState(() => _selectedQuality = quality);
+    _showOsdToast('Quality: ${quality.label}', icon: Icons.tune_rounded);
   }
 
   void _handleSkipIntro() {
@@ -811,9 +1062,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     for (final s in _subscriptions) {
       s.cancel();
     }
+    _cancelFullscreenListener?.call();
     _webHls?.dispose();
     _player?.dispose();
-    _restoreOrientationsAndUI();
+    if (kIsWeb && isWebFullscreen()) {
+      exitWebFullscreen();
+    } else if (!kIsWeb) {
+      _restoreOrientationsAndUI();
+    }
     super.dispose();
   }
 
@@ -841,6 +1097,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
         const SingleActivator(LogicalKeyboardKey.space): _handlePlayPause,
         const SingleActivator(LogicalKeyboardKey.arrowLeft): _handleRewind10,
         const SingleActivator(LogicalKeyboardKey.arrowRight): _handleForward10,
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            _adjustVolume(0.05),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            _adjustVolume(-0.05),
         const SingleActivator(LogicalKeyboardKey.keyM): _handleToggleMute,
         const SingleActivator(LogicalKeyboardKey.keyF):
             _handleToggleFullscreen,
@@ -917,15 +1177,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             ),
 
-          // 3b. Subtitle Text Overlay (timed mock cues)
-          if (_selectedSubtitle.id != 'off')
-            SubtitleOverlay(
-              cues: getSubtitleCuesForTrack(_selectedSubtitle.id),
-              position: _position,
-              controlsVisible: _showControls,
-            ),
-
-          // 3c. Subtitle Status Notification Toast
+          // 3b. OSD Toast Notification (Volume, Mute, Quality, Audio, Captions)
           if (_showSubtitleToast && _subtitleToastMessage != null)
             _buildSubtitleToast(),
 
@@ -986,10 +1238,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 onToggleMute: _handleToggleMute,
                 onOpenAudioSubtitles: () {
                   setState(() {
-                    _isDrawerOpen = true;
+                    _isDrawerOpen = !_isDrawerOpen;
+                    _showControls = true;
                   });
-                  _cancelAutoHideTimer();
+                  if (_isDrawerOpen) {
+                    _cancelAutoHideTimer();
+                    _controlsFadeController.forward();
+                  } else {
+                    _startAutoHideTimer();
+                  }
                 },
+                isSettingsOpen: _isDrawerOpen,
                 onToggleScreenMode: _handleToggleScreenMode,
                 onToggleSubtitles: _handleToggleSubtitles,
                 onBack: () {
@@ -1031,46 +1290,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
               ),
             ),
 
-          // 7. Audio & Subtitles Slide-over Frosted Glass Drawer
+          // 7. YouTube-style Settings Menu (Quality / Audio / Captions)
           if (_isDrawerOpen)
-            AudioSubtitleDrawer(
-              selectedAudio: _selectedAudio,
-              selectedSubtitle: _selectedSubtitle,
+            PlayerSettingsMenu(
+              qualities: _availableQualities,
               selectedQuality: _selectedQuality,
               maxAllowedHeight: _maxAllowedQualityHeight(context),
-              onAudioSelected: (audio) {
-                if (!kIsWeb &&
-                    !_usingWebHls &&
-                    _player != null &&
-                    _nativeAudioTracks.isNotEmpty) {
-                  final matched = _nativeAudioTracks.firstWhere(
-                    (t) => (t.language ?? '')
-                        .toLowerCase()
-                        .contains(audio.id.toLowerCase()),
-                    orElse: () => _nativeAudioTracks.first,
-                  );
-                  _player!.setAudioTrack(matched);
-                }
-                setState(() {
-                  _selectedAudio = audio;
-                });
-              },
-              onSubtitleSelected: (sub) {
-                _applySubtitleSelection(sub);
-              },
-              onQualitySelected: (quality) {
-                _applyVideoQuality(quality);
-              },
+              onQualitySelected: _applyVideoQuality,
               onLockedQualityTapped: (quality) {
                 setState(() => _isDrawerOpen = false);
                 VipUpgradeDialog.show(
                   context,
                   titleContext: '${quality.label} Streaming',
-                  reasonLabel: quality.id == '4k'
+                  reasonLabel: quality.label.contains('4K')
                       ? 'Requires Premium 4K'
                       : 'Requires Super or Premium 4K',
                 );
               },
+              audioTracks: _availableAudioTracks,
+              selectedAudio: _selectedAudio,
+              onAudioSelected: _applyAudioSelection,
+              subtitleTracks: _availableSubtitleTracks,
+              selectedSubtitle: _selectedSubtitle,
+              onSubtitleSelected: _applySubtitleSelection,
               onClose: () {
                 setState(() {
                   _isDrawerOpen = false;
@@ -1130,9 +1372,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    _selectedSubtitle.id == 'off'
-                        ? Icons.closed_caption_disabled_rounded
-                        : Icons.closed_caption_rounded,
+                    _osdToastIcon,
                     color: PlayerTheme.cyanAccent,
                     size: 18,
                   ),

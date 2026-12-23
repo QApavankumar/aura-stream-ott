@@ -25,6 +25,9 @@ class WebHlsPlayerController {
   void setObjectFit(BoxFit fit) {}
   void setMaxAllowedHeight(int maxHeight) {}
   void selectQualityHeight(int? targetHeight) {}
+  void selectQualityLevel(int? levelIndex) {}
+  void selectAudioTrack(int trackIndex) {}
+  void selectSubtitleTrack(int trackIndex) {}
   void dispose() {}
 
   Widget buildView({Key? key}) => const SizedBox.shrink();

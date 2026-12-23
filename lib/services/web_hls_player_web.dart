@@ -375,11 +375,40 @@ class WebHlsPlayerController {
 
     final manifestParsedEvent =
         eventsObj.getProperty('MANIFEST_PARSED'.toJS) as JSString;
+    final audioTracksUpdatedEvent =
+        eventsObj.getProperty('AUDIO_TRACKS_UPDATED'.toJS) as JSString?;
+    final audioTrackSwitchedEvent =
+        eventsObj.getProperty('AUDIO_TRACK_SWITCHED'.toJS) as JSString?;
+    final subtitleTracksUpdatedEvent =
+        eventsObj.getProperty('SUBTITLE_TRACKS_UPDATED'.toJS) as JSString?;
+    final subtitleTrackSwitchEvent =
+        eventsObj.getProperty('SUBTITLE_TRACK_SWITCH'.toJS) as JSString?;
     final errorEvent = eventsObj.getProperty('ERROR'.toJS) as JSString;
     final networkErrorType =
         errorTypesObj.getProperty('NETWORK_ERROR'.toJS)?.dartify()?.toString();
     final mediaErrorType =
         errorTypesObj.getProperty('MEDIA_ERROR'.toJS)?.dartify()?.toString();
+
+    void emitAudioTracks() {
+      if (_disposed || gen != _openGeneration || _hls != hls) return;
+      final tracks = _parseAudioTracks(hls);
+      callbacks.onAudioTracksLoaded?.call(tracks);
+      final activeIdx =
+          (hls.getProperty('audioTrack'.toJS)?.dartify() as num?)?.toInt() ?? -1;
+      if (activeIdx >= 0) {
+        callbacks.onAudioTrackChanged?.call(activeIdx);
+      }
+    }
+
+    void emitSubtitleTracks() {
+      if (_disposed || gen != _openGeneration || _hls != hls) return;
+      final tracks = _parseSubtitleTracks(hls);
+      callbacks.onSubtitleTracksLoaded?.call(tracks);
+      final activeIdx =
+          (hls.getProperty('subtitleTrack'.toJS)?.dartify() as num?)?.toInt() ??
+              -1;
+      callbacks.onSubtitleTrackChanged?.call(activeIdx);
+    }
 
     hls.callMethod(
       'on'.toJS,
@@ -389,12 +418,66 @@ class WebHlsPlayerController {
         _levels = _parseLevels(hls);
         _applyAutoLevelCap(hls, _maxAllowedHeight);
         callbacks.onLevelsLoaded?.call(_levels);
+        emitAudioTracks();
+        emitSubtitleTracks();
         callbacks.onBufferingChanged?.call(false);
         if (play) {
           this.play();
         }
       }).toJS,
     );
+
+    if (audioTracksUpdatedEvent != null) {
+      hls.callMethod(
+        'on'.toJS,
+        audioTracksUpdatedEvent,
+        ((JSAny? _, JSAny? __) => emitAudioTracks()).toJS,
+      );
+    }
+
+    if (audioTrackSwitchedEvent != null) {
+      hls.callMethod(
+        'on'.toJS,
+        audioTrackSwitchedEvent,
+        ((JSAny? _, JSAny? rawData) {
+          if (_disposed || gen != _openGeneration || _hls != hls) return;
+          if (rawData != null && rawData.typeofEquals('object')) {
+            final idx = ((rawData as JSObject).getProperty('id'.toJS)?.dartify()
+                    as num?)
+                ?.toInt();
+            if (idx != null && idx >= 0) {
+              callbacks.onAudioTrackChanged?.call(idx);
+            }
+          }
+        }).toJS,
+      );
+    }
+
+    if (subtitleTracksUpdatedEvent != null) {
+      hls.callMethod(
+        'on'.toJS,
+        subtitleTracksUpdatedEvent,
+        ((JSAny? _, JSAny? __) => emitSubtitleTracks()).toJS,
+      );
+    }
+
+    if (subtitleTrackSwitchEvent != null) {
+      hls.callMethod(
+        'on'.toJS,
+        subtitleTrackSwitchEvent,
+        ((JSAny? _, JSAny? rawData) {
+          if (_disposed || gen != _openGeneration || _hls != hls) return;
+          if (rawData != null && rawData.typeofEquals('object')) {
+            final idx = ((rawData as JSObject).getProperty('id'.toJS)?.dartify()
+                    as num?)
+                ?.toInt();
+            if (idx != null) {
+              callbacks.onSubtitleTrackChanged?.call(idx);
+            }
+          }
+        }).toJS,
+      );
+    }
 
     hls.callMethod(
       'on'.toJS,
@@ -479,15 +562,74 @@ class WebHlsPlayerController {
     return result;
   }
 
+  List<WebHlsAudioTrack> _parseAudioTracks(JSObject hls) {
+    final raw = hls.getProperty('audioTracks'.toJS);
+    if (raw == null || !raw.typeofEquals('object')) return const [];
+    final arr = raw as JSObject;
+    final len = (arr.getProperty('length'.toJS)?.dartify() as num?)?.toInt() ?? 0;
+    final result = <WebHlsAudioTrack>[];
+    for (var i = 0; i < len; i++) {
+      final item = arr.getProperty(i.toJS);
+      if (item == null || !item.typeofEquals('object')) continue;
+      final t = item as JSObject;
+      final name = (t.getProperty('name'.toJS)?.dartify()?.toString() ?? '').trim();
+      final lang = (t.getProperty('lang'.toJS)?.dartify()?.toString() ?? '').trim();
+      final isDefault = t.getProperty('default'.toJS)?.dartify() == true;
+      final label = name.isNotEmpty
+          ? name
+          : (lang.isNotEmpty && lang.toLowerCase() != 'und'
+              ? lang.toUpperCase()
+              : (len > 1 ? 'Track ${i + 1}' : 'Default'));
+      result.add(
+        WebHlsAudioTrack(
+          index: i,
+          name: label,
+          language: lang,
+          isDefault: isDefault,
+        ),
+      );
+    }
+    return result;
+  }
+
+  List<WebHlsSubtitleTrack> _parseSubtitleTracks(JSObject hls) {
+    final raw = hls.getProperty('subtitleTracks'.toJS);
+    if (raw == null || !raw.typeofEquals('object')) return const [];
+    final arr = raw as JSObject;
+    final len = (arr.getProperty('length'.toJS)?.dartify() as num?)?.toInt() ?? 0;
+    final result = <WebHlsSubtitleTrack>[];
+    for (var i = 0; i < len; i++) {
+      final item = arr.getProperty(i.toJS);
+      if (item == null || !item.typeofEquals('object')) continue;
+      final t = item as JSObject;
+      final name = (t.getProperty('name'.toJS)?.dartify()?.toString() ?? '').trim();
+      final lang = (t.getProperty('lang'.toJS)?.dartify()?.toString() ?? '').trim();
+      final isDefault = t.getProperty('default'.toJS)?.dartify() == true;
+      final label = name.isNotEmpty
+          ? name
+          : (lang.isNotEmpty && lang.toLowerCase() != 'und'
+              ? lang.toUpperCase()
+              : 'Caption ${i + 1}');
+      result.add(
+        WebHlsSubtitleTrack(
+          index: i,
+          name: label,
+          language: lang,
+          isDefault: isDefault,
+        ),
+      );
+    }
+    return result;
+  }
+
   void _applyAutoLevelCap(JSObject hls, int maxHeight) {
     if (_levels.isEmpty) return;
     int maxIdx = -1;
-    int maxFoundHeight = -1;
+    int maxFoundTier = -1;
     for (final lvl in _levels) {
-      if (lvl.height > 0 &&
-          lvl.height <= maxHeight &&
-          lvl.height >= maxFoundHeight) {
-        maxFoundHeight = lvl.height;
+      final tier = lvl.tierHeight;
+      if (tier > 0 && tier <= maxHeight && tier >= maxFoundTier) {
+        maxFoundTier = tier;
         maxIdx = lvl.index;
       }
     }
@@ -495,7 +637,8 @@ class WebHlsPlayerController {
     if (maxIdx == -1) {
       WebHlsQualityLevel? smallest;
       for (final lvl in _levels) {
-        if (smallest == null || (lvl.height > 0 && lvl.height < smallest.height)) {
+        if (smallest == null ||
+            (lvl.tierHeight > 0 && lvl.tierHeight < smallest.tierHeight)) {
           smallest = lvl;
         }
       }
@@ -624,8 +767,8 @@ class WebHlsPlayerController {
       WebHlsQualityLevel? best;
       var smallestDiff = 1 << 30;
       for (final lvl in _levels) {
-        if (lvl.height <= 0 || lvl.height > _maxAllowedHeight) continue;
-        final diff = (lvl.height - cappedTarget).abs();
+        if (lvl.tierHeight <= 0 || lvl.tierHeight > _maxAllowedHeight) continue;
+        final diff = (lvl.tierHeight - cappedTarget).abs();
         if (diff < smallestDiff) {
           smallestDiff = diff;
           best = lvl;
@@ -634,6 +777,36 @@ class WebHlsPlayerController {
       if (best != null) {
         hls.setProperty('currentLevel'.toJS, best.index.toJS);
       }
+    } catch (_) {}
+  }
+
+  void selectQualityLevel(int? levelIndex) {
+    final hls = _hls;
+    if (hls == null) return;
+    try {
+      if (levelIndex == null || levelIndex < 0) {
+        _applyAutoLevelCap(hls, _maxAllowedHeight);
+        hls.setProperty('currentLevel'.toJS, (-1).toJS);
+        return;
+      }
+      hls.setProperty('currentLevel'.toJS, levelIndex.toJS);
+    } catch (_) {}
+  }
+
+  void selectAudioTrack(int trackIndex) {
+    final hls = _hls;
+    if (hls == null || trackIndex < 0) return;
+    try {
+      hls.setProperty('audioTrack'.toJS, trackIndex.toJS);
+    } catch (_) {}
+  }
+
+  void selectSubtitleTrack(int trackIndex) {
+    final hls = _hls;
+    if (hls == null) return;
+    try {
+      hls.setProperty('subtitleDisplay'.toJS, (trackIndex >= 0).toJS);
+      hls.setProperty('subtitleTrack'.toJS, trackIndex.toJS);
     } catch (_) {}
   }
 

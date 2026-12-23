@@ -31,6 +31,7 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback onToggleScreenMode;
   final VoidCallback? onToggleSubtitles;
   final VoidCallback? onBack;
+  final bool isSettingsOpen;
   final double playbackSpeed;
   final VoidCallback? onCycleSpeed;
   final VoidCallback? onPreviousEpisode;
@@ -64,6 +65,7 @@ class PlayerControls extends StatelessWidget {
     required this.onToggleScreenMode,
     this.onToggleSubtitles,
     this.onBack,
+    this.isSettingsOpen = false,
     this.playbackSpeed = 1.0,
     this.onCycleSpeed,
     this.onPreviousEpisode,
@@ -133,8 +135,6 @@ class PlayerControls extends StatelessWidget {
   }
 
   Widget _buildTopBar(BuildContext context) {
-    final isSubsOn = selectedSubtitle.id != 'off';
-
     return Row(
       children: [
         // Back Button
@@ -167,275 +167,36 @@ class PlayerControls extends StatelessWidget {
           ),
         const SizedBox(width: 16),
 
-        // Title and Metadata
+        // Title and Metadata (top-right CC/Audio/Quality pills moved into Settings gear)
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        color: PlayerTheme.textMain,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // Live Premiere Badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2.5),
-                    decoration: BoxDecoration(
-                      color: PlayerTheme.rubyAccent.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: PlayerTheme.rubyAccent,
-                        width: 0.8,
-                      ),
-                    ),
-                    child: const Text(
-                      'PREMIERE',
-                      style: TextStyle(
-                        color: PlayerTheme.rubyAccent,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                title,
+                style: const TextStyle(
+                  color: PlayerTheme.textMain,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 3),
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: PlayerTheme.textMuted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildTechBadge('4K UHD', PlayerTheme.cyanAccent),
-                  const SizedBox(width: 6),
-                  _buildTechBadge('DOLBY ATMOS', PlayerTheme.purpleAccent),
-                ],
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: PlayerTheme.textMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
         ),
-
-        // Right Action Pills: Subtitles, Audio & Quality
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Subtitle CC Pill Button (Tappable, highlights when active)
-            Tooltip(
-              message: isSubsOn
-                  ? 'Subtitles: ${selectedSubtitle.label} (Click to toggle)'
-                  : 'Subtitles: Off (Click to turn on)',
-              child: InkWell(
-                onTap: onToggleSubtitles ?? onOpenAudioSubtitles,
-                borderRadius: BorderRadius.circular(20),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: isSubsOn
-                            ? PlayerTheme.cyanAccent.withOpacity(0.2)
-                            : Colors.white.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: isSubsOn
-                              ? PlayerTheme.cyanAccent
-                              : Colors.white.withOpacity(0.2),
-                          width: 1.2,
-                        ),
-                        boxShadow: isSubsOn
-                            ? [
-                                BoxShadow(
-                                  color: PlayerTheme.cyanAccent.withOpacity(0.35),
-                                  blurRadius: 10,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isSubsOn
-                                ? Icons.closed_caption_rounded
-                                : Icons.closed_caption_outlined,
-                            color: isSubsOn
-                                ? PlayerTheme.cyanAccent
-                                : PlayerTheme.textMuted,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            isSubsOn ? selectedSubtitle.label : 'CC Off',
-                            style: TextStyle(
-                              color: isSubsOn
-                                  ? PlayerTheme.cyanAccent
-                                  : PlayerTheme.textMuted,
-                              fontSize: 11,
-                              fontWeight: isSubsOn
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Audio Track Pill Button
-            Tooltip(
-              message: 'Audio: ${selectedAudio.label}',
-              child: InkWell(
-                onTap: onOpenAudioSubtitles,
-                borderRadius: BorderRadius.circular(20),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                          color: PlayerTheme.purpleAccent.withOpacity(0.4),
-                          width: 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: PlayerTheme.purpleAccent.withOpacity(0.15),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.volume_up_rounded,
-                            color: PlayerTheme.purpleAccent,
-                            size: 15,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            selectedAudio.label,
-                            style: const TextStyle(
-                              color: PlayerTheme.textMain,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-
-            // Quality Badge Pill — tappable, opens the drawer
-            Tooltip(
-              message: 'Video Quality: ${selectedQuality.label}',
-              child: InkWell(
-                onTap: onOpenAudioSubtitles,
-                borderRadius: BorderRadius.circular(10),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: PlayerTheme.cyanAccent.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: PlayerTheme.cyanAccent.withOpacity(0.5),
-                          width: 1,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: PlayerTheme.cyanAccent.withOpacity(0.2),
-                            blurRadius: 8,
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.hd_rounded,
-                            color: PlayerTheme.cyanAccent,
-                            size: 14,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            selectedQuality.badge,
-                            style: const TextStyle(
-                              color: PlayerTheme.cyanAccent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
       ],
-    );
-  }
-
-  Widget _buildTechBadge(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withOpacity(0.4), width: 0.6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 9,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
-        ),
-      ),
     );
   }
 
@@ -557,8 +318,6 @@ class PlayerControls extends StatelessWidget {
   }
 
   Widget _buildBottomBar() {
-    final isSubsOn = selectedSubtitle.id != 'off';
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -626,71 +385,9 @@ class PlayerControls extends StatelessWidget {
               ],
             ),
 
-            // Right: CC Subtitles Button + Audio & Subtitles Drawer + Screen Mode Toggle
+            // Right: Speed + YouTube-style Settings Gear + Fullscreen + Screen Fit
             Row(
               children: [
-                // Prominent CC Subtitles Toggle Button
-                Tooltip(
-                  message: isSubsOn
-                      ? 'Subtitles: ${selectedSubtitle.label} (Click to toggle)'
-                      : 'Subtitles: Off (Click to turn on)',
-                  child: InkWell(
-                    onTap: onToggleSubtitles ?? onOpenAudioSubtitles,
-                    borderRadius: BorderRadius.circular(8),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 9, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isSubsOn
-                            ? PlayerTheme.cyanAccent.withOpacity(0.22)
-                            : Colors.white.withOpacity(0.06),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isSubsOn
-                              ? PlayerTheme.cyanAccent
-                              : Colors.white.withOpacity(0.18),
-                          width: 1.2,
-                        ),
-                        boxShadow: isSubsOn
-                            ? [
-                                BoxShadow(
-                                  color: PlayerTheme.cyanAccent.withOpacity(0.4),
-                                  blurRadius: 10,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            isSubsOn
-                                ? Icons.closed_caption_rounded
-                                : Icons.closed_caption_outlined,
-                            color: isSubsOn
-                                ? PlayerTheme.cyanAccent
-                                : PlayerTheme.textMuted,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isSubsOn ? selectedSubtitle.label : 'CC',
-                            style: TextStyle(
-                              color: isSubsOn
-                                  ? PlayerTheme.cyanAccent
-                                  : PlayerTheme.textMuted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
                 // Playback Speed Pill
                 if (onCycleSpeed != null) ...[
                   Tooltip(
@@ -722,18 +419,24 @@ class PlayerControls extends StatelessWidget {
                   const SizedBox(width: 6),
                 ],
 
-                // Audio, Subtitles & Quality Full Drawer Button
+                // YouTube-style Settings Gear (Quality / Audio / Captions)
                 IconButton(
-                  tooltip: 'Audio & Subtitles & Quality Menu',
+                  tooltip: 'Settings (Quality, Audio, Captions)',
                   onPressed: onOpenAudioSubtitles,
-                  icon: const Icon(
-                    Icons.tune_rounded,
-                    color: PlayerTheme.textMuted,
-                    size: 20,
+                  icon: AnimatedRotation(
+                    turns: isSettingsOpen ? 0.125 : 0.0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Icon(
+                      Icons.settings_rounded,
+                      color: isSettingsOpen
+                          ? Colors.white
+                          : PlayerTheme.textMain,
+                      size: 21,
+                    ),
                   ),
                   splashRadius: 20,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
 
                 // Fullscreen Toggle
                 if (onToggleFullscreen != null) ...[
@@ -745,7 +448,7 @@ class PlayerControls extends StatelessWidget {
                           ? Icons.fullscreen_exit_rounded
                           : Icons.fullscreen_rounded,
                       color: PlayerTheme.textMain,
-                      size: 22,
+                      size: 23,
                     ),
                     splashRadius: 20,
                   ),
