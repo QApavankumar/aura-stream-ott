@@ -137,6 +137,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   bool _showControls = true;
   Timer? _autoHideTimer;
   Offset? _lastHoverPosition;
+  DateTime? _lastHoverShownAt;
   bool _isSeeking = false;
   bool _isDrawerOpen = false;
 
@@ -744,12 +745,14 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     _startAutoHideTimer();
   }
 
-  // Auto-Hide Controls (snappy hide shortly after mouse stops moving)
-  void _startAutoHideTimer() {
+  // Auto-Hide Controls: fast after desktop mouse hover (1.6s), comfortable after tap (3.5s)
+  void _startAutoHideTimer({
+    Duration delay = const Duration(milliseconds: 3500),
+  }) {
     _cancelAutoHideTimer();
     if (!_isPlaying || _isSeeking || _isDrawerOpen) return;
 
-    _autoHideTimer = Timer(const Duration(milliseconds: 1600), () {
+    _autoHideTimer = Timer(delay, () {
       if (mounted && _isPlaying && !_isSeeking && !_isDrawerOpen) {
         setState(() {
           _showControls = false;
@@ -765,6 +768,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   void _handleMouseMove(PointerEvent event) {
+    // Ignore touch/stylus events so mobile taps don't trigger hover before onTap.
+    if (event.kind != PointerDeviceKind.mouse) return;
     if (_errorMessage != null || _isDrawerOpen) return;
     if (_lastHoverPosition != null &&
         (event.position - _lastHoverPosition!).distanceSquared < 1.0) {
@@ -772,12 +777,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
     _lastHoverPosition = event.position;
     if (!_showControls) {
+      _lastHoverShownAt = DateTime.now();
       setState(() {
         _showControls = true;
       });
       _controlsFadeController.forward();
     }
-    _startAutoHideTimer();
+    _startAutoHideTimer(delay: const Duration(milliseconds: 1600));
   }
 
   void _toggleControls() {
@@ -788,13 +794,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       return;
     }
 
+    // Some mobile browsers synthesize a mouse-enter right before tap;
+    // keep controls open instead of immediately toggling them back off.
+    if (_showControls &&
+        _lastHoverShownAt != null &&
+        DateTime.now().difference(_lastHoverShownAt!) <
+            const Duration(milliseconds: 450)) {
+      _lastHoverShownAt = null;
+      _startAutoHideTimer(delay: const Duration(milliseconds: 3500));
+      return;
+    }
+
     setState(() {
       _showControls = !_showControls;
     });
 
     if (_showControls) {
       _controlsFadeController.forward();
-      _startAutoHideTimer();
+      _startAutoHideTimer(delay: const Duration(milliseconds: 3500));
     } else {
       _controlsFadeController.reverse();
       _cancelAutoHideTimer();
