@@ -1,4 +1,4 @@
-const { query } = require('../config/db');
+const { query, withTransaction } = require('../config/db');
 const { hashPassword, verifyPassword } = require('../utils/crypto');
 const {
   validateFullName,
@@ -140,8 +140,67 @@ async function changePassword(req, res, next) {
   }
 }
 
+async function deleteAccount(req, res, next) {
+  try {
+    const password = String(req.body?.password || '');
+    if (!password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your current password to delete your account.',
+      });
+    }
+
+    const result = await withTransaction(async (client) => {
+      const userRes = await client.query(
+        `SELECT id, email, password_hash FROM public.users WHERE id = $1 FOR UPDATE`,
+        [req.user.id]
+      );
+      if (userRes.rowCount === 0) {
+        return { status: 404, message: 'Account not found.' };
+      }
+
+      const user = userRes.rows[0];
+      const valid = await verifyPassword(password, user.password_hash);
+      if (!valid) {
+        return { status: 401, message: 'Incorrect password. Account was not deleted.' };
+      }
+
+      await client.query(
+        `DELETE FROM public.email_otps WHERE LOWER(email) = LOWER($1)`,
+        [user.email]
+      );
+      await client.query(
+        `DELETE FROM public.pending_signups WHERE LOWER(email) = LOWER($1)`,
+        [user.email]
+      );
+      await client.query(
+        `DELETE FROM public.user_sessions WHERE user_id = $1`,
+        [user.id]
+      );
+      await client.query(`DELETE FROM public.users WHERE id = $1`, [user.id]);
+
+      return { status: 200 };
+    });
+
+    if (result.status !== 200) {
+      return res.status(result.status).json({
+        success: false,
+        message: result.message,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Your account has been permanently deleted.',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getProfile,
   updateProfile,
   changePassword,
+  deleteAccount,
 };

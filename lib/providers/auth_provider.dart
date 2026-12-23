@@ -643,6 +643,34 @@ class AuthProvider extends ChangeNotifier {
     return revokedOnServer;
   }
 
+  Future<void> deleteAccount({required String password}) async {
+    if (_currentUser?.id == 'guest_user') {
+      throw Exception('Guest accounts cannot be deleted. Sign in with a registered account.');
+    }
+    await _apiService.deleteAccount(password: password);
+    await _apiService.clearLocalSession();
+    try {
+      if (_authService.isReady) {
+        await _authService.signOut();
+      }
+    } catch (_) {}
+    _status = AuthStatus.unauthenticated;
+    _currentUser = null;
+    _pendingIdentifier = null;
+    _pendingResetEmail = null;
+    _pendingResetToken = null;
+    _errorMessage = null;
+    _isVip = false;
+    _isAdmin = false;
+    _subscriptionPlan = 'mobile_free';
+    _billingCycle = 'quarterly';
+    _maxQuality = '720p HD';
+    _maxScreens = 1;
+    _isAdFree = false;
+    _subscriptionExpiresAt = null;
+    notifyListeners();
+  }
+
   void clearError() {
     _errorMessage = null;
     notifyListeners();

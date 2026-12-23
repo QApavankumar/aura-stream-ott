@@ -54,6 +54,35 @@ function createInMemoryPgPool() {
       return { rows: [], rowCount: before - store.email_otps.length };
     }
 
+    // 3b. Delete records for permanent account removal
+    if (q.startsWith('DELETE FROM public.email_otps WHERE LOWER(email) = LOWER($1)')) {
+      const before = store.email_otps.length;
+      store.email_otps = store.email_otps.filter(
+        (r) => r.email.toLowerCase() !== String(params[0]).toLowerCase()
+      );
+      return { rows: [], rowCount: before - store.email_otps.length };
+    }
+
+    if (q.startsWith('DELETE FROM public.pending_signups WHERE LOWER(email) = LOWER($1)')) {
+      const before = store.pending_signups.length;
+      store.pending_signups = store.pending_signups.filter(
+        (r) => r.email.toLowerCase() !== String(params[0]).toLowerCase()
+      );
+      return { rows: [], rowCount: before - store.pending_signups.length };
+    }
+
+    if (q.startsWith('DELETE FROM public.user_sessions WHERE user_id = $1')) {
+      const before = store.user_sessions.length;
+      store.user_sessions = store.user_sessions.filter((r) => r.user_id !== params[0]);
+      return { rows: [], rowCount: before - store.user_sessions.length };
+    }
+
+    if (q.startsWith('DELETE FROM public.users WHERE id = $1')) {
+      const before = store.users.length;
+      store.users = store.users.filter((r) => r.id !== params[0]);
+      return { rows: [], rowCount: before - store.users.length };
+    }
+
     // 4. Select users by email or username
     if (q.includes('FROM public.users WHERE LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)')) {
       const [e, u] = params;
@@ -704,5 +733,48 @@ describe('Aura Stream Authentication System API Tests', () => {
       password: 'NewCinemaUser@2027',
     });
     assert.equal(newPwLogin.status, 200);
+  });
+
+  it('Delete Account requires password, wipes user & sessions, and blocks re-auth', async () => {
+    const tokens = await createVerifiedUser('delete');
+    const userPayload = tokens.payload;
+
+    // Missing password -> 400
+    const missingPw = await request(app)
+      .delete('/api/users/account')
+      .set('Authorization', `Bearer ${tokens.accessToken}`)
+      .send({});
+    assert.equal(missingPw.status, 400);
+
+    // Wrong password -> 401 and account remains intact
+    const wrongPw = await request(app)
+      .delete('/api/users/account')
+      .set('Authorization', `Bearer ${tokens.accessToken}`)
+      .send({ password: 'WrongPassword@123' });
+    assert.equal(wrongPw.status, 401);
+    assert.equal(mockPool.store.users.length, 1);
+
+    // Correct password -> 200 and wipes user + sessions
+    const okRes = await request(app)
+      .delete('/api/users/account')
+      .set('Authorization', `Bearer ${tokens.accessToken}`)
+      .send({ password: userPayload.password });
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.body.success, true);
+    assert.equal(mockPool.store.users.length, 0);
+    assert.equal(mockPool.store.user_sessions.length, 0);
+
+    // Existing token can no longer access profile
+    const afterDeleteProfile = await request(app)
+      .get('/api/users/profile')
+      .set('Authorization', `Bearer ${tokens.accessToken}`);
+    assert.equal(afterDeleteProfile.status, 401);
+
+    // Login with deleted credentials fails
+    const afterDeleteLogin = await request(app).post('/api/auth/login').send({
+      identifier: userPayload.email,
+      password: userPayload.password,
+    });
+    assert.equal(afterDeleteLogin.status, 401);
   });
 });

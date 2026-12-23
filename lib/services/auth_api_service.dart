@@ -77,6 +77,11 @@ class AuthApiService {
               .put(uri, headers: headers, body: encoded)
               .timeout(_requestTimeout);
           break;
+        case 'DELETE':
+          response = await _client
+              .delete(uri, headers: headers, body: encoded)
+              .timeout(_requestTimeout);
+          break;
         default:
           response = await _client
               .post(uri, headers: headers, body: encoded)
@@ -602,6 +607,19 @@ class AuthApiService {
       },
     );
   }
+
+  Future<Map<String, dynamic>> deleteAccount({
+    required String password,
+  }) async {
+    return _request(
+      'DELETE',
+      '/api/users/account',
+      requiresAuth: true,
+      body: {'password': password},
+    );
+  }
+
+  Future<void> clearLocalSession() => _storage.clearSession();
 
   Future<Map<String, dynamic>?> getCachedUser() => _storage.getCachedUser();
   Future<String?> getAccessToken() => _storage.getAccessToken();

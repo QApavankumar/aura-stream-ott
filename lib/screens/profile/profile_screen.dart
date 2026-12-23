@@ -1077,6 +1077,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (context.mounted) context.go(RouteNames.login);
                     },
                   ),
+                  const SizedBox(height: 24),
+                  _buildSectionTitle('DANGER ZONE', AppColors.error),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        side: BorderSide(
+                          color: AppColors.error.withValues(alpha: 0.55),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: () => _showDeleteAccountDialog(
+                        context,
+                        authProvider,
+                        profileProvider,
+                      ),
+                      icon: const Icon(Icons.delete_forever_rounded, size: 20),
+                      label: const Text(
+                        'Delete Account',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1335,5 +1363,144 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showDeleteAccountDialog(
+    BuildContext context,
+    AuthProvider authProvider,
+    ProfileProvider profileProvider,
+  ) async {
+    if (authProvider.currentUser?.id == 'guest_user') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'You are browsing as a Guest. Sign in with a registered account to manage account deletion.',
+          ),
+          backgroundColor: AppColors.surfaceDark,
+        ),
+      );
+      return;
+    }
+
+    final passwordCtrl = TextEditingController();
+    bool obscure = true;
+    bool deleting = false;
+    String? err;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: !deleting,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surfaceDark,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: AppColors.error.withValues(alpha: 0.4)),
+          ),
+          title: Row(
+            children: [
+              const Icon(Icons.warning_amber_rounded,
+                  color: AppColors.error, size: 22),
+              const SizedBox(width: 8),
+              Text('Delete Account', style: AppTypography.titleLarge),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'This action is permanent and cannot be undone. All your profiles, watchlist, watch history, preferences, active sessions, and subscription access will be deleted immediately.',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.textSecondary,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordCtrl,
+                  obscureText: obscure,
+                  enabled: !deleting,
+                  decoration: InputDecoration(
+                    labelText: 'Confirm Password',
+                    hintText: 'Enter your current password',
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () =>
+                          setDialogState(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    err!,
+                    style:
+                        const TextStyle(color: AppColors.error, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: deleting
+                  ? null
+                  : () async {
+                      final pw = passwordCtrl.text;
+                      if (pw.isEmpty) {
+                        setDialogState(
+                          () => err = 'Please enter your password to confirm.',
+                        );
+                        return;
+                      }
+                      setDialogState(() {
+                        deleting = true;
+                        err = null;
+                      });
+                      try {
+                        await authProvider.deleteAccount(password: pw);
+                        await profileProvider.resetOnLogout();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Your account has been permanently deleted.',
+                              ),
+                              backgroundColor: AppColors.success,
+                            ),
+                          );
+                          context.go(RouteNames.login);
+                        }
+                      } catch (e) {
+                        setDialogState(() {
+                          deleting = false;
+                          err = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(deleting ? 'Deleting...' : 'Permanently Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    passwordCtrl.dispose();
   }
 }
