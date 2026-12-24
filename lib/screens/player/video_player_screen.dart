@@ -443,6 +443,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
             setState(() => _selectedSubtitle = matched.first);
           }
         },
+        onFullscreenChanged: (fs) {
+          if (mounted) {
+            setState(() => _isFullscreen = fs);
+          }
+        },
       ),
     );
   }
@@ -730,9 +735,19 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _handleToggleFullscreen() async {
     if (kIsWeb) {
-      final nowFullscreen = await toggleWebFullscreen();
+      final rawVideo = _usingWebHls ? _webHls?.rawVideoElement : null;
+      final nowFullscreen = await toggleWebFullscreen(videoElement: rawVideo);
       if (mounted) {
         setState(() => _isFullscreen = nowFullscreen);
+      }
+      if (!nowFullscreen && !isWebFullscreen(videoElement: rawVideo)) {
+        // On iPhone Safari, webkitEnterFullscreen requires metadata loaded.
+        if (_duration == Duration.zero) {
+          _showOsdToast(
+            'Tap Play first, then tap Fullscreen',
+            icon: Icons.fullscreen_rounded,
+          );
+        }
       }
     } else {
       setState(() => _isFullscreen = !_isFullscreen);

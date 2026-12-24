@@ -9,6 +9,7 @@ class WebHlsPlayerController {
 
   bool get isSupported => false;
   bool get isPaused => true;
+  Object? get rawVideoElement => null;
 
   Future<void> open(
     String url, {

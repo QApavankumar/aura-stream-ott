@@ -1,12 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-bool isWebFullscreen() => false;
+bool isWebFullscreen({Object? videoElement}) => false;
 
-Future<void> enterWebFullscreen() async {}
+Future<void> enterWebFullscreen({Object? videoElement}) async {}
 
-Future<void> exitWebFullscreen() async {}
+Future<void> exitWebFullscreen({Object? videoElement}) async {}
 
-Future<bool> toggleWebFullscreen() async => false;
+Future<bool> toggleWebFullscreen({Object? videoElement}) async => false;
 
 VoidCallback listenWebFullscreenChange(ValueChanged<bool> onChanged) {
   return () {};

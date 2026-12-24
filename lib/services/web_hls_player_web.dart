@@ -51,6 +51,7 @@ class WebHlsPlayerController {
 
   bool get isSupported => true;
   bool get isPaused => _isPaused;
+  Object? get rawVideoElement => _video;
 
   JSObject _createVideoElement() {
     final doc = globalContext.getProperty('document'.toJS) as JSObject;
@@ -145,6 +146,17 @@ class WebHlsPlayerController {
           Duration(milliseconds: (d * 1000).round()),
         );
       }
+    });
+
+    // iOS Safari native fullscreen events (webkitEnterFullscreen / Done button)
+    on('webkitbeginfullscreen', (_) {
+      if (_disposed) return;
+      callbacks.onFullscreenChanged?.call(true);
+    });
+
+    on('webkitendfullscreen', (_) {
+      if (_disposed) return;
+      callbacks.onFullscreenChanged?.call(false);
     });
 
     on('error', (_) {

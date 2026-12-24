@@ -94,6 +94,7 @@ class WebHlsCallbacks {
   final ValueChanged<int>? onAudioTrackChanged;
   final ValueChanged<List<WebHlsSubtitleTrack>>? onSubtitleTracksLoaded;
   final ValueChanged<int>? onSubtitleTrackChanged;
+  final ValueChanged<bool>? onFullscreenChanged;
 
   const WebHlsCallbacks({
     this.onPlayingChanged,
@@ -108,5 +109,6 @@ class WebHlsCallbacks {
     this.onAudioTrackChanged,
     this.onSubtitleTracksLoaded,
     this.onSubtitleTrackChanged,
+    this.onFullscreenChanged,
   });
 }
