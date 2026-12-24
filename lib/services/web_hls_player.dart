@@ -57,6 +57,7 @@ class WebHlsSubtitleTrack {
 /// `1920x1016` or `1280x678`) to standard streaming quality tiers.
 int canonicalVideoTierHeight(int width, int height) {
   if (width >= 3200 || height >= 1800) return 2160;
+  if (width >= 2200 || height >= 1200) return 1440;
   if (width >= 1600 || height >= 900) return 1080;
   if (width >= 1100 || height >= 600) return 720;
   if (width >= 700 || height >= 400) return 480;
@@ -68,6 +69,7 @@ int canonicalVideoTierHeight(int width, int height) {
 String canonicalVideoTierLabel(int width, int height) {
   final tier = canonicalVideoTierHeight(width, height);
   if (tier >= 2160) return '4K';
+  if (tier >= 1440) return '1440p';
   if (tier >= 1080) return '1080p';
   if (tier >= 720) return '720p';
   if (tier >= 480) return '480p';

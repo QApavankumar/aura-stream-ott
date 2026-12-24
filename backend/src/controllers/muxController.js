@@ -152,6 +152,9 @@ async function createDirectUpload(req, res, next) {
         timeout: 3600,
         new_asset_settings: {
           playback_policy: ['public'],
+          // Allow up to 4K (2160p) output instead of Mux's 1080p default.
+          // Can be overridden via MUX_MAX_RESOLUTION_TIER (e.g. "1080p", "1440p", "2160p").
+          max_resolution_tier: process.env.MUX_MAX_RESOLUTION_TIER || '2160p',
           ...(passthrough ? { passthrough } : {}),
         },
       }),
